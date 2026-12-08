@@ -4,8 +4,39 @@
     {
       "name": "analytics",
       "runtimeExecutable": "python3",
-      "runtimeArgs": ["-m", "http.server", "8765"],
+      "runtimeArgs": [
+        "-m",
+        "http.server",
+        "8765"
+      ],
       "port": 8765
+    },
+    {
+      "name": "mobilesaunas-dev",
+      "runtimeExecutable": "bash",
+      "runtimeArgs": [
+        "-lc",
+        "cd '/Users/maxharman/Downloads/mobilesaunas.co.uk' && exec npm run dev -- --port 3008"
+      ],
+      "port": 3008
+    },
+    {
+      "name": "halo-saunas",
+      "runtimeExecutable": "bash",
+      "runtimeArgs": [
+        "-lc",
+        "cd '/Users/maxharman/nuovo analytics/halo-saunas' && exec npm run dev"
+      ],
+      "port": 3017
+    },
+    {
+      "name": "nuovo-os",
+      "runtimeExecutable": "bash",
+      "runtimeArgs": [
+        "-lc",
+        "cd '/Users/maxharman/Documents/Claude/Projects/nuovo/nuovo-os' && exec npm run dev -- --port 3021"
+      ],
+      "port": 3021
     }
   ]
 }

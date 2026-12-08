@@ -1903,7 +1903,7 @@ function renderTable(){
     const fulfillVal=r.fulfillment!=null?r.fulfillment.toFixed(2):'';
     const fulfillCls=r.rawFulfillment!=null?'saved':(o.isUnpaid?'':'empty');
     const warnIcon=r.rawFulfillment==null&&!o.isUnpaid?'<span class="warn-icon" title="Missing fulfillment cost">⚠</span>':'';
-    const orderLink=o.job!==undefined&&o.sheetRow?'https://docs.google.com/spreadsheets/d/1Q7Kk--o4NK78OgX18cQOIW7yNzaH_pSVQxgLROnIyag/edit':`${ADMIN_BASE}/orders/${o.id}`;
+    const orderLink=o.job!==undefined&&o.sheetRow?`https://docs.google.com/spreadsheets/d/1Q7Kk--o4NK78OgX18cQOIW7yNzaH_pSVQxgLROnIyag/edit#gid=291705375&range=A${o.sheetRow}`:`${ADMIN_BASE}/orders/${o.id}`;
     const status=statusPill(o);
     return`<tr class="${rowCls.join(' ')}" data-order="${o.id}" data-idx="${idx}">
       <td><span class="order-name"><a href="${orderLink}" target="_blank">${o.name}</a><span class="linkout">↗</span></span></td>
