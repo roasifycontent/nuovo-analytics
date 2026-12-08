@@ -20,7 +20,23 @@ function ukDayBoundUtc(ymd, isEnd) {
   return base.toISOString();
 }
 
-const ORDERS_QUERY = `
+// Extra fields the Profit page uses to get revenue and VAT right:
+//  - netPaymentSet        money actually kept (received minus refunded)
+//  - totalPriceSet        order total before returns (pairs with totalTaxSet)
+//  - totalOutstandingSet  what is still unpaid on a part-paid order
+//  - taxExempt / shipping country: an export order legitimately carries no VAT
+// They are requested separately from the core fields: if Shopify ever refuses one
+// (access scope, API change) the handler retries without them rather than failing,
+// because every dashboard page depends on this endpoint. Pages fall back to their
+// older maths when these fields are absent.
+const EXTRA_FIELDS = `
+        totalPriceSet { shopMoney { amount } }
+        netPaymentSet { shopMoney { amount } }
+        totalOutstandingSet { shopMoney { amount } }
+        taxExempt
+        shippingAddress { countryCodeV2 }`;
+
+const buildOrdersQuery = (extended) => `
 query GetOrders($first: Int!, $after: String, $q: String!) {
   orders(first: $first, after: $after, query: $q, sortKey: CREATED_AT, reverse: true) {
     pageInfo { hasNextPage endCursor }
@@ -54,7 +70,7 @@ query GetOrders($first: Int!, $after: String, $q: String!) {
         totalTaxSet { shopMoney { amount } }
         currentTotalTaxSet { shopMoney { amount } }
         taxesIncluded
-        originalTotalPriceSet { shopMoney { amount } }
+        originalTotalPriceSet { shopMoney { amount } }${extended ? EXTRA_FIELDS : ''}
         lineItems(first: 25) {
           edges {
             node {
@@ -117,9 +133,10 @@ module.exports = async (req, res) => {
     const startUtc = ukDayBoundUtc(startDate, false);
     const endUtc = ukDayBoundUtc(endDate, true);
     const filter = `created_at:>='${startUtc}' AND created_at:<='${endUtc}'`;
-    const allOrders = [];
+    let allOrders = [];
     let after = null;
     let pageCount = 0;
+    let extended = true; // drops to false if Shopify rejects EXTRA_FIELDS
     const MAX_PAGES = 40; // safety limit: 40 * 100 = 4000 orders
 
     while (pageCount < MAX_PAGES) {
@@ -132,7 +149,7 @@ module.exports = async (req, res) => {
           'X-Shopify-Access-Token': token,
           'Content-Type': 'application/json'
         },
-        body: JSON.stringify({ query: ORDERS_QUERY, variables })
+        body: JSON.stringify({ query: buildOrdersQuery(extended), variables })
       });
 
       if (!r.ok) {
@@ -143,6 +160,15 @@ module.exports = async (req, res) => {
 
       const data = await r.json();
       if (data.errors) {
+        if (extended) {
+          // Start again from page one with the core fields only.
+          console.warn('shopify-orders: extended fields rejected, retrying without them:', JSON.stringify(data.errors).slice(0, 300));
+          extended = false;
+          allOrders = [];
+          after = null;
+          pageCount = 0;
+          continue;
+        }
         res.status(500).json({ error: 'Shopify GraphQL errors', details: data.errors });
         return;
       }
@@ -172,7 +198,7 @@ module.exports = async (req, res) => {
       after = ordersData.pageInfo.endCursor;
     }
 
-    res.status(200).json({ orders: allOrders, count: allOrders.length, pages: pageCount });
+    res.status(200).json({ orders: allOrders, count: allOrders.length, pages: pageCount, extended });
   } catch (e) {
     res.status(500).json({ error: e.message });
   }

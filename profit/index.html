@@ -1168,11 +1168,10 @@ function normaliseOrder(o){
     txFee=0;
     txFeeSource='none';
   } else if(hasFee&&feeCfg.mode==='actual'){
+    // Shopify Payments keeps the original processing fee when an order is refunded
+    // (no fee is handed back), so the real fee stands in full — e.g. #131156 was
+    // refunded in full and still cost its £2.65 fee.
     txFee=realFee;
-    if(refundedAmt>0&&originalAmt>0){
-      const refundPct=refundedAmt/originalAmt;
-      txFee=realFee*(1-refundPct)+(0.25*refundPct); // approximate: keep fixed 25p
-    }
     txFeeSource='actual';
   } else {
     txFee=estFee;
@@ -1187,32 +1186,55 @@ function normaliseOrder(o){
   const isRefunded=o.displayFinancialStatus==='REFUNDED';
   const isPartial=o.displayFinancialStatus==='PARTIALLY_REFUNDED';
   const isUnpaid=['PENDING','AUTHORIZED','VOIDED','EXPIRED'].includes(o.displayFinancialStatus);
-  // Effective revenue (post-refund)
-  const grossRev=Math.max(0,totalAmt-refundedAmt);
-  // VAT — use Shopify's CURRENT tax (currentTotalTaxSet), which reflects order edits
-  // and matches currentTotalPriceSet used for revenue above. Falls back to the original
-  // totalTaxSet if the current field is missing. Using the original here would strip
-  // pre-edit VAT off a post-edit total (e.g. edited order #131198: -£512.67 VAT off a
-  // £1,627 order instead of -£271.17). Still accurate for multi-rate / zero-rated orders.
+  // Effective revenue = the money actually kept: received minus refunded (Shopify's
+  // netPaymentSet). The older `current total - refunded` went wrong two ways:
+  //  - it subtracted a refund twice whenever Shopify had already taken the returned
+  //    item off the current total (#131208: £728.99 paid, £50 refunded -> showed £0);
+  //  - it counted the unpaid part of a part-paid order (#131160: £6,345 shown but
+  //    £5,595 received — the other £750 was paid as its own order, so it doubled up).
+  // Falls back to the old sum if the API did not return the field.
+  const netPayRaw=o.netPaymentSet?.shopMoney?.amount;
+  // Unpaid orders (pending / authorised / voided) have received nothing yet; keep showing
+  // their order value in the table — they are left out of every total either way.
+  const grossRev=(netPayRaw!=null&&!isUnpaid)?Math.max(0,parseFloat(netPayRaw)||0):Math.max(0,totalAmt-refundedAmt);
+  const outstandingAmt=parseFloat(o.totalOutstandingSet?.shopMoney?.amount||0);
+  // VAT = the VAT share of the money kept. Shopify gives two consistent price/tax pairs:
+  // CURRENT (after edits and returns) and BEFORE RETURNS. Use the pair whose total sits
+  // closest to the money kept — normally current (which also handles edited orders like
+  // #131198: £271.17 VAT on £1,627, not the pre-edit £512.67); before-returns only when
+  // an item was marked returned but most of the money was kept (#131208).
   const currentVatRaw=o.currentTotalTaxSet?.shopMoney?.amount;
-  let totalVat=currentVatRaw!=null?parseFloat(currentVatRaw):parseFloat(o.totalTaxSet?.shopMoney?.amount||0);
+  const beforeVat=parseFloat(o.totalTaxSet?.shopMoney?.amount||0);
+  const currentVat=currentVatRaw!=null?parseFloat(currentVatRaw):beforeVat;
+  const beforeAmt=parseFloat(o.totalPriceSet?.shopMoney?.amount||0)||(totalAmt+refundedAmt);
+  const vc=getVatConfig();
+  const stdVatShare=vc.vatRate/(1+vc.vatRate); // 1/6 of an inc-VAT price at 20%
+  let vatAmount;
+  if(Math.abs(grossRev-totalAmt)<0.005){
+    vatAmount=currentVat; // the usual case: kept exactly the current total
+  } else if(totalAmt>0&&Math.abs(grossRev-totalAmt)<=Math.abs(grossRev-beforeAmt)){
+    vatAmount=grossRev*(currentVat/totalAmt);
+  } else if(beforeAmt>0){
+    vatAmount=grossRev*Math.min(beforeVat/beforeAmt,stdVatShare);
+  } else {
+    vatAmount=0;
+  }
   // Shopify sometimes records £0 tax on a UK tax-inclusive order because "Charge tax on
   // this variant" was left unticked on the product (e.g. #131201 Valiryo £1,499, #131157).
   // Commercially the price DID include VAT and it is owed to HMRC, so a stored £0 would
   // leave revenue un-stripped in ex-VAT view while costs still strip — inflating profit.
   // Derive VAT at the standard rate for those, so ex-VAT revenue and profit stay honest.
-  const vc=getVatConfig();
+  // NOT for exports: a tax-exempt order or one shipped outside the UK really has no VAT
+  // (#131255, shipped to France — deriving 20% there understated it by £1,304).
+  const shipCountry=o.shippingAddress?.countryCodeV2||'';
+  const vatExempt=o.taxExempt===true||(!!shipCountry&&shipCountry!=='GB'&&shipCountry!=='IM');
   const isUkIncVat=o.taxesIncluded!==false&&(o.currencyCode||'GBP')==='GBP';
   let vatDerived=false;
-  if(totalVat===0&&isUkIncVat&&totalAmt>0){
-    totalVat=totalAmt-(totalAmt/(1+vc.vatRate));
+  if(vatAmount===0&&isUkIncVat&&grossRev>0&&!vatExempt){
+    vatAmount=grossRev*stdVatShare;
     vatDerived=true;
   }
-  let vatRefunded=0;
-  if(refundedAmt>0&&totalAmt+refundedAmt>0){
-    vatRefunded=totalVat*(refundedAmt/(totalAmt+refundedAmt));
-  }
-  const vatAmount=Math.max(0,totalVat-vatRefunded);
+  vatAmount=Math.min(Math.max(0,vatAmount),grossRev);
   const grossRevExVat=Math.max(0,grossRev-vatAmount);
   const orderId=o.id.split('/').pop();
   return{
@@ -1229,6 +1251,8 @@ function normaliseOrder(o){
     grossRevExVat,
     vatAmount,
     vatDerived,
+    vatExempt,
+    outstandingAmt,
     totalAmt,
     refundedAmt,
     txFee,
@@ -1696,7 +1720,7 @@ function renderTable(){
       <td class="muted">${fmtDateShort(o.date)}</td>
       <td><div class="customer-cell" title="${escapeHtml(o.customer)}">${escapeHtml(o.customer)||'—'}</div></td>
       <td><div class="products-cell" title="${escapeHtml(o.productsLabel)}">${escapeHtml(o.productsLabel)}</div></td>
-      <td class="nm"${o.vatDerived?` title="Shopify recorded £0 VAT on this order (&quot;Charge tax&quot; was off for the variant), so VAT was derived at the standard rate — the price still included VAT and is owed to HMRC."`:''}>${fmtGBP(r.revenue)}${o.vatDerived?'<span style="color:var(--amber);font-size:10px;display:block">VAT derived</span>':''}${o.refundedAmt>0?`<span style="color:var(--red);font-size:10px;display:block">-${fmtGBP(o.refundedAmt)} refund</span>`:''}</td>
+      <td class="nm"${o.vatDerived?` title="Shopify recorded £0 VAT on this order (&quot;Charge tax&quot; was off for the variant), so VAT was derived at the standard rate — the price still included VAT and is owed to HMRC."`:''}>${fmtGBP(r.revenue)}${o.vatDerived?'<span style="color:var(--amber);font-size:10px;display:block">VAT derived</span>':''}${o.vatExempt&&o.vatAmount===0&&o.grossRev>0?'<span style="color:var(--dim);font-size:10px;display:block" title="Tax-exempt or shipped outside the UK, so no VAT is taken off this order">no VAT (export)</span>':''}${o.outstandingAmt>0&&!o.isUnpaid?`<span style="color:var(--amber);font-size:10px;display:block" title="Shopify shows this much of the order total as not yet paid. Revenue counts only the money received.">${fmtGBP(o.outstandingAmt)} outstanding</span>`:''}${o.refundedAmt>0?`<span style="color:var(--red);font-size:10px;display:block">-${fmtGBP(o.refundedAmt)} refund</span>`:''}</td>
       <td class="nm muted fee-cell" title="${o.txFeeSource==='none'?`No processor fee — paid via ${escapeHtml(o.gateway||'manual')} (bank transfer / BACS / cash), so nothing was charged`:o.txFeeSource==='actual'?`Actual fee from Shopify (${escapeHtml(o.gateway||'')})`:o.txFeeSource==='estimate_forced'?`Forced estimate — real fee was ${fmtGBP(o.txFeeReal||0)} (${escapeHtml(o.gateway||'')})`:`Estimated — ${escapeHtml(o.gateway||'no gateway data')} doesn't return fee data`}"><span class="fee-dot ${(o.txFeeSource==='actual'||o.txFeeSource==='none')?'actual':'estimate'}"></span>${fmtGBP(o.txFee)}</td>
       <td class="nm"><div class="fulfill-cell">${warnIcon}<input type="number" class="cost-input ${fulfillCls}" data-order="${o.id}" data-idx="${idx}" value="${fulfillVal}" step="0.01" min="0" placeholder="—" ${o.isUnpaid?'disabled':''} onchange="saveCost(this)" onkeydown="costKeyNav(event,this)"><span class="cost-saved-tick" data-tick="${o.id}">✓</span><label class="ddp-toggle${r.isDdp?' on':''}" title="Alibaba DDP — this cost has no reclaimable VAT, so VAT is not stripped from it"><input type="checkbox" data-order="${o.id}" ${r.isDdp?'checked':''} ${o.isUnpaid?'disabled':''} onchange="saveDdp(this)">DDP</label></div></td>
       <td class="nm ${profitCls}">${profitTxt}</td>
@@ -1705,16 +1729,20 @@ function renderTable(){
     </tr>`;
   }).join('');
   // Totals row
+  // Unpaid rows (greyed out) are not money received — leave them out so this row
+  // agrees with the headline cards above.
   const totals=rows.reduce((a,r)=>{
+    if(r.o.isUnpaid){a.unpaid++;return a;}
     a.gross+=r.revenue;a.fee+=r.o.txFee;
     if(r.o.txFeeSource==='actual'||r.o.txFeeSource==='none')a.feeActualCount++;
     if(r.fulfillment!=null)a.fulfill+=r.fulfillment;
     if(r.profit!=null)a.profit+=r.profit;
     return a;
-  },{gross:0,fee:0,fulfill:0,profit:0,feeActualCount:0});
-  const feeSrcLabel=rows.length?(totals.feeActualCount===rows.length?`<span style="font-size:9px;color:var(--green);display:block;margin-top:2px">${totals.feeActualCount}/${rows.length} actual</span>`:totals.feeActualCount===0?`<span style="font-size:9px;color:var(--dim);display:block;margin-top:2px">${rows.length} estimated</span>`:`<span style="font-size:9px;color:var(--amber);display:block;margin-top:2px">${totals.feeActualCount}/${rows.length} actual</span>`):'';
+  },{gross:0,fee:0,fulfill:0,profit:0,feeActualCount:0,unpaid:0});
+  const paidRows=rows.length-totals.unpaid;
+  const feeSrcLabel=paidRows?(totals.feeActualCount===paidRows?`<span style="font-size:9px;color:var(--green);display:block;margin-top:2px">${totals.feeActualCount}/${paidRows} actual</span>`:totals.feeActualCount===0?`<span style="font-size:9px;color:var(--dim);display:block;margin-top:2px">${paidRows} estimated</span>`:`<span style="font-size:9px;color:var(--amber);display:block;margin-top:2px">${totals.feeActualCount}/${paidRows} actual</span>`):'';
   const totalRow=`<tr class="totals">
-    <td colspan="4">Totals (${rows.length} rows)</td>
+    <td colspan="4">Totals (${paidRows} paid order${paidRows===1?'':'s'}${totals.unpaid?`, ${totals.unpaid} unpaid left out`:''})</td>
     <td class="nm">${fmtGBP(totals.gross)}</td>
     <td class="nm">${fmtGBP(totals.fee)}${feeSrcLabel}</td>
     <td class="nm">${fmtGBP(totals.fulfill)}</td>
