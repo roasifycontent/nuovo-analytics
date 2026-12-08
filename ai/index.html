@@ -574,7 +574,7 @@ function shopifyAiEngine(order){
 async function fetchShopifyAiSales(startTok,endTok){
   try{
     const s=ga4DateToYmd(startTok),e=ga4DateToYmd(endTok);
-    const r=await fetch(`/api/shopify-orders?startDate=${s}&endDate=${e}`,{cache:'no-store'});
+    const r=await fetch(`/api/shopify-orders?startDate=${s}&endDate=${e}`,{cache:'no-store',headers:{Authorization:'Bearer '+(localStorage.getItem('nuovo_access_token')||token||'')}});
     if(!r.ok)return{__error:true};
     const data=await r.json();
     const VALID=new Set(['PAID','AUTHORIZED','PARTIALLY_REFUNDED','PARTIALLY_PAID']);

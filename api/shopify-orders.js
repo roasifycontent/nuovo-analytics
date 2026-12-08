@@ -1,5 +1,11 @@
 // Shopify Orders API — fetches orders within a date range, handles GraphQL cursor pagination
-// Env vars required on Vercel: SHOPIFY_STORE_DOMAIN, SHOPIFY_ACCESS_TOKEN
+// Env vars required on Vercel: SHOPIFY_STORE_DOMAIN, SHOPIFY_ACCESS_TOKEN, PROFIT_ALLOWED_EMAILS
+//
+// PRIVATE: orders carry customer names, emails and addresses, so this route needs the
+// dashboard's Google sign-in (Authorization: Bearer <token>), same as /api/profit-store.
+// Until 8 Dec 2026 it was open to anyone who knew the URL.
+
+const { verifyGoogleToken, bearer } = require('./_google-auth');
 
 const API_VERSION = '2026-04';
 const TZ = 'Europe/London';
@@ -102,12 +108,17 @@ query GetOrders($first: Int!, $after: String, $q: String!) {
 `;
 
 module.exports = async (req, res) => {
-  res.setHeader('Access-Control-Allow-Origin', '*');
   res.setHeader('Access-Control-Allow-Methods', 'GET, OPTIONS');
-  res.setHeader('Access-Control-Allow-Headers', 'Content-Type');
+  res.setHeader('Access-Control-Allow-Headers', 'Content-Type, Authorization');
   // Orders change in real time (edits, refunds, fulfilment) — never serve stale.
   res.setHeader('Cache-Control', 'no-store, max-age=0');
   if (req.method === 'OPTIONS') { res.status(200).end(); return; }
+
+  const email = await verifyGoogleToken(bearer(req)).catch(() => null);
+  if (!email) {
+    res.status(401).json({ error: 'Sign in again to load Shopify orders' });
+    return;
+  }
 
   const domain = process.env.SHOPIFY_STORE_DOMAIN;
   const token = process.env.SHOPIFY_ACCESS_TOKEN;

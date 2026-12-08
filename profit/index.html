@@ -245,6 +245,7 @@ table.orders tbody tr.totals td{font-weight:600;border-top:1.5px solid var(--bor
 .skeleton{background:linear-gradient(90deg,var(--bg2) 0%,var(--bg3) 50%,var(--bg2) 100%);background-size:200% 100%;animation:shimmer 1.4s infinite;border-radius:6px}
 @keyframes shimmer{0%{background-position:200% 0}100%{background-position:-200% 0}}
 </style>
+<script src="/feed-health.js" defer></script>
 </head>
 <body>
 
@@ -1174,7 +1175,7 @@ async function refresh(){
 }
 
 async function fetchShopifyOrders(start,end){
-  const r=await fetch(`/api/shopify-orders?startDate=${start}&endDate=${end}`,{cache:'no-store'});
+  const r=await fetch(`/api/shopify-orders?startDate=${start}&endDate=${end}`,{cache:'no-store',headers:{Authorization:'Bearer '+(localStorage.getItem('nuovo_access_token')||token||'')}});
   if(!r.ok){
     const e=await r.json().catch(()=>({error:'Shopify '+r.status}));
     throw new Error(e.error||'Shopify request failed');

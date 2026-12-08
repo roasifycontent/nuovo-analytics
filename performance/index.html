@@ -160,6 +160,7 @@ h1{font-size:22px;font-weight:700;margin-bottom:8px;text-align:left}
 .dr-apply{margin:9px 10px 4px;background:var(--gold);color:#1a1812;border:none;border-radius:7px;padding:8px;font-family:'Syne',sans-serif;font-size:11px;font-weight:600;letter-spacing:0.1em;text-transform:uppercase;cursor:pointer;transition:opacity 0.15s}
 .dr-apply:hover{opacity:0.9}
 </style>
+<script src="/feed-health.js" defer></script>
 </head>
 <body>
 
@@ -1004,7 +1005,7 @@ async function fetchShopifyAttribution(){
   try{
     const s=ga4DateToYmd(dateRange.startDate);
     const e=ga4DateToYmd(dateRange.endDate);
-    const r=await fetch(`/api/shopify-orders?startDate=${s}&endDate=${e}`);
+    const r=await fetch(`/api/shopify-orders?startDate=${s}&endDate=${e}`,{headers:{Authorization:'Bearer '+(localStorage.getItem('nuovo_access_token')||token||'')}});
     if(!r.ok){
       let err='Shopify '+r.status;
       try{const j=await r.json();err=j.error||err;}catch(_){}

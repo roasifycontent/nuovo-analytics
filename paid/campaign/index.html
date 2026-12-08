@@ -481,7 +481,7 @@ async function safeGa4(body,fallback={rows:[]}){try{return await ga4(body);}catc
 /* ===== Shopify orders fetch ===== */
 async function fetchShopifyOrders(start,end){
   try{
-    const r=await fetch(`/api/shopify-orders?startDate=${start}&endDate=${end}`);
+    const r=await fetch(`/api/shopify-orders?startDate=${start}&endDate=${end}`,{headers:{Authorization:'Bearer '+(localStorage.getItem('nuovo_access_token')||token||'')}});
     if(!r.ok){const e=await r.json().catch(()=>({}));return{orders:[],error:e.error||('Shopify '+r.status)};}
     return await r.json();
   }catch(e){return{orders:[],error:e.message};}

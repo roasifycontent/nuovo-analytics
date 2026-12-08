@@ -89,9 +89,16 @@ function syncProfitCosts() {
   const costs = psBuild_(rows);
   const n = Object.keys(costs).length;
   if (n < 20) throw new Error('Only ' + n + ' orders with a cost found, not syncing');
-  const r = psRpc_('profit_sheet_sync', { p_token: psToken_(), p_value: costs });
+  // Highest order number in column C, so the daily feed check can see whether new
+  // Shopify orders are reaching the sheet.
+  let maxOrder = 0;
+  for (let i = 1; i < rows.length; i++) {
+    const o = Number(String(rows[i][2] || '').split('.')[0].replace(/\D/g, ''));
+    if (o >= 100000 && o <= 9999999 && o > maxOrder) maxOrder = o;
+  }
+  const r = psRpc_('profit_sheet_sync', { p_token: psToken_(), p_value: costs, p_max_order: maxOrder || null });
   if (r.code !== 200) throw new Error('Profit sync failed: ' + r.code + ' ' + r.text);
-  Logger.log(n + ' orders with a supplier cost: ' + r.text);
+  Logger.log(n + ' orders with a supplier cost, newest order ' + maxOrder + ': ' + r.text);
 }
 
 /** Run ONCE: pairs this sheet with the store, sets the hourly timer, does a first sync. */

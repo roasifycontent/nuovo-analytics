@@ -512,7 +512,7 @@ async function fetchShopifyOrdersForItems(){
   try{
     const s=ga4DateToYmd(dateRange.startDate);
     const e=ga4DateToYmd(dateRange.endDate);
-    const r=await fetch(`/api/shopify-orders?startDate=${s}&endDate=${e}`);
+    const r=await fetch(`/api/shopify-orders?startDate=${s}&endDate=${e}`,{headers:{Authorization:'Bearer '+(localStorage.getItem('nuovo_access_token')||token||'')}});
     if(!r.ok){console.warn('[shopify-orders]',r.status);return[];}
     const data=await r.json();
     return data.orders||[];
