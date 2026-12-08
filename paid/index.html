@@ -539,7 +539,10 @@ window.addEventListener('load',()=>{
 
 function launch(){
   // Manual spend typed on another device: pull it, and redraw if it changes this range.
-  NuovoCloud.pull().then(function(changed){if(changed.indexOf(spendKey())>-1){loadSpend();refresh();}});
+  // This page owns the dated manual-spend keys (spend_YYYY-MM-DD_YYYY-MM-DD).
+  var onCloud=function(changed){if(changed.indexOf(spendKey())>-1){loadSpend();refresh();}};
+  NuovoCloud.init(function(k){return /^spend_\d{4}-\d{2}-\d{2}_\d{4}-\d{2}-\d{2}$/.test(k);},onCloud);
+  NuovoCloud.pull().then(onCloud);
   document.getElementById('setup').style.display='none';
   document.getElementById('dashboard').style.display='block';
   refresh();

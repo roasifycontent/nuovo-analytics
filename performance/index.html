@@ -555,7 +555,9 @@ window.addEventListener('load',()=>{
 
 function launch(){
   // Manual Microsoft spend typed on another device: pull it and redraw if it changed.
-  NuovoCloud.pull().then(function(changed){if(changed.length){loadMsSpend();recalcAll();}});
+  var onCloud=function(changed){if(changed.length){loadMsSpend();recalcAll();}};
+  NuovoCloud.init(function(k){return k==='nuovo_microsoft_spend_daily'||k==='nuovo_microsoft_spend_monthly';},onCloud);
+  NuovoCloud.pull().then(onCloud);
   document.getElementById('setup').style.display='none';
   document.getElementById('dashboard').style.display='block';
   document.getElementById('ms-widget').style.display='block';
