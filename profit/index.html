@@ -70,6 +70,8 @@ body{background:var(--bg);color:var(--text);font-family:'Syne',sans-serif;font-s
 
 /* Hero metrics */
 .hero{display:grid;grid-template-columns:repeat(6,1fr);gap:12px;margin-bottom:20px}
+.vat-grid{display:grid;grid-template-columns:1fr 1fr;gap:12px}
+@media(max-width:700px){.vat-grid{grid-template-columns:1fr}}
 .stat{background:var(--bg2);border:0.5px solid var(--border);border-radius:12px;padding:18px 20px;position:relative;overflow:hidden}
 .stat::before{content:'';position:absolute;top:0;left:0;right:0;height:2px}
 .stat.gross::before{background:var(--text)}
@@ -354,6 +356,8 @@ table.orders tbody tr.totals td{font-weight:600;border-top:1.5px solid var(--bor
         <div class="stat-sub" id="h-profit-sub">margin —</div>
       </div>
     </div>
+
+    <div class="card" id="vat-box" style="display:none"></div>
 
     <!-- Profit timeline -->
     <div class="card">
@@ -885,6 +889,11 @@ function lsSet(key,val,noCloud){localStorage.setItem(key,JSON.stringify(val));if
 //    page only reads it; a cost typed here always takes priority over it.
 const CLOUD_Q='nuovo_cloud_pending';
 let sheetCosts=(()=>{try{return JSON.parse(localStorage.getItem('nuovo_sheet_costs_cache'))||{};}catch(e){return {};}})();
+// From the same hourly balance sheet sync: VAT by quarter (`sheet_vat`) and jobs paid
+// outside Shopify, e.g. by bank transfer with an NL-INV invoice (`sheet_jobs`).
+let sheetVat=(()=>{try{return JSON.parse(localStorage.getItem('nuovo_sheet_vat_cache'))||null;}catch(e){return null;}})();
+let sheetJobs=(()=>{try{return JSON.parse(localStorage.getItem('nuovo_sheet_jobs_cache'))||{};}catch(e){return {};}})();
+let shopifyOrders=null,ordersRange=null;
 let cloudBusy=false,cloudTimer=null,cloudLastPull=0;
 function cloudGetQ(){try{const q=JSON.parse(localStorage.getItem(CLOUD_Q));return Array.isArray(q)?q:[];}catch(e){return [];}}
 function cloudSetQ(q){localStorage.setItem(CLOUD_Q,JSON.stringify(q));}
@@ -935,6 +944,12 @@ async function cloudLoad(){
     sheetCosts=store.sheet_costs.value;
     localStorage.setItem('nuovo_sheet_costs_cache',JSON.stringify(sheetCosts));
   }
+  if(store.sheet_vat&&store.sheet_vat.value&&typeof store.sheet_vat.value==='object'){
+    sheetVat=store.sheet_vat.value;localStorage.setItem('nuovo_sheet_vat_cache',JSON.stringify(sheetVat));
+  }
+  if(store.sheet_jobs&&store.sheet_jobs.value&&store.sheet_jobs.value.jobs){
+    sheetJobs=store.sheet_jobs.value.jobs;localStorage.setItem('nuovo_sheet_jobs_cache',JSON.stringify(sheetJobs));
+  }
   const first=!localStorage.getItem('nuovo_cloud_init');
   // Keys with changes still waiting to be sent keep their local value below.
   const pending=new Set(cloudGetQ().map(o=>o.key));
@@ -981,7 +996,7 @@ function costFor(o){
   const costs=getOrderCosts();
   const m=costs[o.id]!=null?parseFloat(costs[o.id]):null;
   if(m!=null&&!isNaN(m)){const isDdp=!!getDdpFlags()[o.id];return{raw:m,isDdp,fulfillment:displayedFulfillment(m,isDdp),source:'manual'};}
-  const s=sheetCosts[orderNum(o)];
+  const s=o.job?o.job:sheetCosts[orderNum(o)];
   if(s&&s.ex!=null&&!isNaN(parseFloat(s.ex))){
     const ex=parseFloat(s.ex),inc=s.inc!=null&&!isNaN(parseFloat(s.inc))?parseFloat(s.inc):ex;
     return{raw:inc,isDdp:!(inc-ex>0.005),fulfillment:getVatConfig().showExVat?ex:inc,source:'sheet',sheet:s};
@@ -1099,7 +1114,9 @@ async function refresh(){
       fetchGoogleSpendFromSheet(start,end)
     ]);
 
-    allOrders=(ordersResp.orders||[]).map(normaliseOrder);
+    shopifyOrders=(ordersResp.orders||[]).map(normaliseOrder);
+    ordersRange={start,end};
+    allOrders=withJobs();
 
     // Build daily ad spend map
     dailyAdSpend={};
@@ -1528,7 +1545,60 @@ function computeAggregates(){
 }
 
 // ===== Render all =====
+// Shopify orders plus the balance sheet jobs that were paid outside Shopify in the range.
+// Rebuilt on every redraw, so jobs appear even when the sheet data arrives after Shopify's.
+function withJobs(){
+  if(!shopifyOrders||!ordersRange)return allOrders;
+  return shopifyOrders.concat(jobOrders(ordersRange.start,ordersRange.end));
+}
+function jobOrders(start,end){
+  const vc=getVatConfig();
+  return Object.keys(sheetJobs||{}).map(k=>{
+    const j=sheetJobs[k];
+    if(!j||!j.date||j.date<start||j.date>end)return null;
+    const gross=Math.max(0,(+j.gross||0)-(+j.refund||0)),vat=Math.min(+j.vat||0,gross);
+    const title=j.description||'Bank transfer job';
+    return{
+      id:k,rawId:k,name:'Bank transfer',date:j.date+'T12:00:00Z',dateKey:j.date,customer:j.customer||'',
+      lineItems:[{title,quantity:1,originalUnitPriceSet:{shopMoney:{amount:String(gross)}}}],
+      productsLabel:title,productNames:[title],
+      grossRev:gross,grossRevExVat:Math.max(0,gross-vat),vatAmount:vat,vatDerived:false,vatExempt:vat===0,
+      outstandingAmt:0,totalAmt:gross,refundedAmt:+j.refund||0,
+      txFee:+j.fee||0,txFeeAuto:+j.fee||0,txFeeSource:'none',txFeeReal:null,txFeeEst:0,gateway:'bank transfer',
+      currency:'GBP',financialStatus:'PAID',fulfillmentStatus:'',isRefunded:false,isPartial:false,isUnpaid:false,saleTxns:[],
+      // Costs come from the supplier lines under this job on the balance sheet.
+      job:j.lines?{ex:j.ex,vat:j.costVat,inc:j.inc,suppliers:j.suppliers,lines:j.lines}:null,
+      sheetRow:j.row
+    };
+  }).filter(Boolean);
+}
+
+// ===== VAT this quarter (from the balance sheet, independent of the date range) =====
+function renderVatBox(){
+  const el=document.getElementById('vat-box');if(!el)return;
+  const qs=sheetVat&&sheetVat.quarters;
+  if(!qs){el.style.display='none';return;}
+  const today=ukToday(),y=+today.slice(0,4),q=Math.floor((+today.slice(5,7)-1)/3)+1;
+  const key=(yy,qq)=>`${yy}-Q${qq}`;
+  const prev=q===1?key(y-1,4):key(y,q-1);
+  const names=['Jan to Mar','Apr to Jun','Jul to Sep','Oct to Dec'];
+  const cell=(k,label)=>{
+    const d=qs[k]||{out:0,inp:0};const owed=(d.out||0)-(d.inp||0);
+    return`<div class="vat-q"><div class="stat-lbl">${label}</div>
+      <div class="stat-val" style="color:${owed>=0?'var(--gold)':'var(--green)'}">${fmtGBP(owed)}</div>
+      <div class="stat-sub">VAT on sales ${fmtGBP(d.out||0)} · on purchases ${fmtGBP(d.inp||0)}</div></div>`;
+  };
+  const und=(sheetVat.undated||[]);
+  const undTotal=und.reduce((a,u)=>a+(+u.vat||0),0);
+  el.style.display='';
+  el.innerHTML=`<div class="ct"><span>VAT <span class="ct-sub">— from the balance sheet: sales VAT by payment date, purchase VAT by date paid</span></span></div>
+    <div class="vat-grid">${cell(key(y,q),`This quarter, ${names[q-1]} ${y} (so far)`)}${cell(prev,`Last quarter, ${names[(q+2)%4]} ${q===1?y-1:y}`)}</div>
+    ${und.length?`<div class="stat-sub" style="margin-top:8px" title="${escapeHtml(und.map(u=>`Row ${u.row}: ${u.customer}${u.supplier?' ('+u.supplier+')':''} £${u.vat}`).join('\n'))}">${und.length} purchase line${und.length===1?'':'s'} with VAT (${fmtGBP(undTotal)}) ${und.length===1?'has':'have'} no paid date on the sheet, so they are not counted in any quarter. Hover to see which.</div>`:''}`;
+}
+
 function renderAll(){
+  allOrders=withJobs();
+  renderVatBox();
   const agg=computeAggregates();
   renderBanners(agg);
   renderHero(agg);
@@ -1833,7 +1903,7 @@ function renderTable(){
     const fulfillVal=r.fulfillment!=null?r.fulfillment.toFixed(2):'';
     const fulfillCls=r.rawFulfillment!=null?'saved':(o.isUnpaid?'':'empty');
     const warnIcon=r.rawFulfillment==null&&!o.isUnpaid?'<span class="warn-icon" title="Missing fulfillment cost">⚠</span>':'';
-    const orderLink=`${ADMIN_BASE}/orders/${o.id}`;
+    const orderLink=o.job!==undefined&&o.sheetRow?'https://docs.google.com/spreadsheets/d/1Q7Kk--o4NK78OgX18cQOIW7yNzaH_pSVQxgLROnIyag/edit':`${ADMIN_BASE}/orders/${o.id}`;
     const status=statusPill(o);
     return`<tr class="${rowCls.join(' ')}" data-order="${o.id}" data-idx="${idx}">
       <td><span class="order-name"><a href="${orderLink}" target="_blank">${o.name}</a><span class="linkout">↗</span></span></td>

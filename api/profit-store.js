@@ -20,7 +20,8 @@ const CLIENT_ID = '697769040212-ne0khk2hhqn2v6cfvvssccju3eurq7i1.apps.googleuser
 function isAllowedKey(k) {
   if (typeof k !== 'string' || k.length > 80) return false;
   if (['nuovo_order_costs', 'nuovo_order_ddp', 'nuovo_operating_costs', 'nuovo_fee_config',
-    'nuovo_vat_config', 'nuovo_other_label', 'nuovo_value_per_click', 'sheet_costs'].includes(k)) return true;
+    'nuovo_vat_config', 'nuovo_other_label', 'nuovo_value_per_click', 'sheet_costs',
+    'nuovo_annotations', 'nuovo_pending_indexation', 'nuovo_alerts'].includes(k)) return true;
   if (/^nuovo_shared_[a-z]+_spend$/.test(k)) return true;
   if (/^nuovo_spend_mode_[a-z]+$/.test(k)) return true;
   if (/^nuovo_microsoft_spend_[\w-]+$/.test(k)) return true;

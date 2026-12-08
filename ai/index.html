@@ -7,6 +7,7 @@
 <link href="https://fonts.googleapis.com/css2?family=DM+Mono:wght@300;400;500&family=Syne:wght@400;500;600;700;800&display=swap" rel="stylesheet">
 <script src="https://cdnjs.cloudflare.com/ajax/libs/Chart.js/4.4.1/chart.umd.min.js"></script>
 <script src="https://accounts.google.com/gsi/client" async></script>
+<script src="/cloud-sync.js"></script>
 <style>
 :root{--bg:#0a0a0b;--bg2:#111113;--bg3:#17171a;--border:rgba(255,255,255,0.07);--border2:rgba(255,255,255,0.12);--text:#f0efe8;--muted:#a8a49e;--dim:#6a6660;--chatgpt:#10b981;--claude:#e8a87c;--perplexity:#818cf8;--copilot:#38bdf8;--gemini:#c084fc;--gold:#d4a843;--red:#f87171;--chart-grid:rgba(255,255,255,0.04);--chart-tick:#7a7975}
 html.light{--bg:#f5f3ef;--bg2:#ffffff;--bg3:#eae7e1;--border:rgba(0,0,0,0.08);--border2:rgba(0,0,0,0.13);--text:#1a1a1a;--muted:#6b6560;--dim:#9a958e;--gold:#b8902e;--red:#dc2626;--chart-grid:rgba(0,0,0,0.06);--chart-tick:#6b6560}
@@ -471,7 +472,12 @@ window.addEventListener('load',()=>{
 
 function signOut(){token=null;['nuovo_token','nuovo_access_token','nuovo_token_expiry'].forEach(k=>localStorage.removeItem(k));document.getElementById('dashboard').style.display='none';document.getElementById('setup').style.display='flex';}
 function showErr(m){const e=document.getElementById('err');e.textContent=m;e.style.display='block';}
-function launch(){document.getElementById('setup').style.display='none';document.getElementById('dashboard').style.display='block';loadAlerts();refresh();setInterval(refresh,30*60*1000);}
+function launch(){document.getElementById('setup').style.display='none';document.getElementById('dashboard').style.display='block';loadAlerts();refresh();setInterval(refresh,30*60*1000);
+  // Alert thresholds are kept online so every device uses the same ones.
+  const onCloud=function(changed){if(changed.length){loadAlerts();refresh();}};
+  NuovoCloud.init(k=>k==='nuovo_alerts',onCloud,k=>k==='nuovo_alerts');
+  NuovoCloud.pull().then(onCloud);
+}
 
 let dateRange = {startDate:'90daysAgo', endDate:'today'};
 
@@ -969,7 +975,7 @@ function loadAlerts(){
 function saveAlerts(){
   alertConfig.minSessions=parseInt(document.getElementById('alert-min-sessions').value)||0;
   alertConfig.minRevenue=parseInt(document.getElementById('alert-min-revenue').value)||0;
-  localStorage.setItem('nuovo_alerts',JSON.stringify(alertConfig));
+  NuovoCloud.set('nuovo_alerts',{minSessions:alertConfig.minSessions,minRevenue:alertConfig.minRevenue}); // here and online
 }
 
 function toggleAlertPanel(){

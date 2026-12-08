@@ -7,6 +7,7 @@
 <link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'><text y='28' font-size='28'>N</text></svg>">
 <link href="https://fonts.googleapis.com/css2?family=DM+Mono:wght@300;400;500&family=Fraunces:opsz,wght@9..144,300;9..144,400;9..144,500;9..144,600&family=Syne:wght@400;500;600;700;800&display=swap" rel="stylesheet">
 <script src="https://cdnjs.cloudflare.com/ajax/libs/Chart.js/4.4.1/chart.umd.min.js"></script>
+<script src="/cloud-sync.js"></script>
 <style>
 :root{
   --bg:#0a0a0b;--bg2:#111113;--bg3:#17171a;
@@ -469,6 +470,11 @@ function launch(){
   document.getElementById('dashboard').style.display='block';
   refresh();
   setInterval(refresh,30*60*1000);
+  // Notes and the indexing list are kept online: take the online copy, redraw if it differed.
+  const CLOUD_KEYS=['nuovo_annotations','nuovo_pending_indexation'];
+  const onCloud=function(changed){if(changed.length){renderAnnotations();if(typeof renderIndexation==='function')renderIndexation();}};
+  NuovoCloud.init(k=>CLOUD_KEYS.includes(k),onCloud,k=>CLOUD_KEYS.includes(k));
+  NuovoCloud.pull().then(onCloud);
 }
 
 // --- GA4 with country filter ---
@@ -901,7 +907,7 @@ function renderSummary(pgRows, kwRows, newKw, lostKw, gscOk){
 
 // --- Annotations ---
 function loadAnnotations(){try{return JSON.parse(localStorage.getItem('nuovo_annotations')||'[]');}catch(e){return[];}}
-function saveAnnotations(arr){localStorage.setItem('nuovo_annotations',JSON.stringify(arr));}
+function saveAnnotations(arr){NuovoCloud.set('nuovo_annotations',arr);} // saved here and online, so notes show on every device
 function saveAnnotation(){
   const date=document.getElementById('ann-date').value;
   const desc=document.getElementById('ann-desc').value.trim();
@@ -1161,7 +1167,7 @@ function renderCannibalisation(rows){
 
 // --- Indexation tracker ---
 function loadPendingIndex(){try{return JSON.parse(localStorage.getItem('nuovo_pending_indexation')||'[]');}catch(e){return[];}}
-function savePendingIndex(arr){localStorage.setItem('nuovo_pending_indexation',JSON.stringify(arr));}
+function savePendingIndex(arr){NuovoCloud.set('nuovo_pending_indexation',arr);}
 function addPendingIndexation(){
   const url=document.getElementById('ix-url').value.trim();
   const date=document.getElementById('ix-date').value;

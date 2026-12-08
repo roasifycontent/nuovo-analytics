@@ -99,6 +99,99 @@ function syncProfitCosts() {
   const r = psRpc_('profit_sheet_sync', { p_token: psToken_(), p_value: costs, p_max_order: maxOrder || null });
   if (r.code !== 200) throw new Error('Profit sync failed: ' + r.code + ' ' + r.text);
   Logger.log(n + ' orders with a supplier cost, newest order ' + maxOrder + ': ' + r.text);
+
+  // Extras for the Profit page: VAT by quarter, and jobs with no Shopify order number
+  // (bank-transfer jobs such as Benton Hall). A failure here never stops the cost sync.
+  try {
+    const dates = sh.getRange(1, 1, sh.getLastRow(), 19).getValues();
+    const extras = { sheet_vat: psVat_(rows, dates), sheet_jobs: psJobs_(rows, dates) };
+    Object.keys(extras).forEach(function (k) {
+      const x = psRpc_('profit_sheet_extra', { p_token: psToken_(), p_key: k, p_value: extras[k] });
+      Logger.log(k + ': ' + x.code + ' ' + x.text);
+    });
+  } catch (e) {
+    Logger.log('Extras not synced: ' + e);
+  }
+}
+
+// A sheet date (Date object, or text like "16-Oct-2026") as yyyy-MM-dd, or null.
+function psYmd_(v, shown) {
+  if (v instanceof Date && !isNaN(v)) return Utilities.formatDate(v, 'Europe/London', 'yyyy-MM-dd');
+  const s = String(shown || v || '').trim();
+  const m = s.match(/^(\d{1,2})[-\/ ]([A-Za-z]{3})[A-Za-z]*[-\/ ](\d{4})$/);
+  if (!m) return null;
+  const mon = ['jan','feb','mar','apr','may','jun','jul','aug','sep','oct','nov','dec'].indexOf(m[2].toLowerCase());
+  if (mon < 0) return null;
+  return m[3] + '-' + ('0' + (mon + 1)).slice(-2) + '-' + ('0' + m[1]).slice(-2);
+}
+function psQuarter_(ymd) { return ymd.slice(0, 4) + '-Q' + (Math.floor((Number(ymd.slice(5, 7)) - 1) / 3) + 1); }
+
+// VAT by calendar quarter. Sales VAT (column G) counts on the payment date (E);
+// purchase VAT (Q) counts on the date the supplier was paid (O). Purchase VAT with no
+// paid date is listed separately so it can be chased.
+function psVat_(rows, dates) {
+  const q = {}, undated = [];
+  let lastCust = '';
+  const bucket = function (k) { return q[k] || (q[k] = { out: 0, inp: 0, salesInc: 0, costsInc: 0, outLines: 0, inLines: 0 }); };
+  for (let i = 1; i < rows.length; i++) {
+    const r = rows[i];
+    if (String(r[1] || '').trim().toUpperCase() === 'TOTAL') break;
+    lastCust = String(r[1] || '').trim() || lastCust;
+    const paidIn = psYmd_(dates[i][4], r[4]), vatOut = psMoney_(r[6]), payIn = psMoney_(r[5]);
+    if (paidIn && (vatOut || payIn)) {
+      const b = bucket(psQuarter_(paidIn));
+      b.out += vatOut || 0; b.salesInc += payIn || 0; b.outLines++;
+    }
+    const paidOut = psYmd_(dates[i][14], r[14]), vatIn = psMoney_(r[16]), costInc = psMoney_(r[17]);
+    if (paidOut && (vatIn || costInc)) {
+      const b = bucket(psQuarter_(paidOut));
+      b.inp += vatIn || 0; b.costsInc += costInc || 0; b.inLines++;
+    } else if (!paidOut && vatIn) {
+      undated.push({ row: i + 1, customer: lastCust, supplier: String(r[12] || '').trim(), vat: psRound_(vatIn) });
+    }
+  }
+  Object.keys(q).forEach(function (k) {
+    ['out', 'inp', 'salesInc', 'costsInc'].forEach(function (f) { q[k][f] = psRound_(q[k][f]); });
+  });
+  return { quarters: q, undated: undated };
+}
+
+// Jobs paid outside Shopify (no order number in column C). A row with a customer and a
+// payment starts a job; the supplier lines under it (same or blank customer, no order
+// number) are its costs.
+function psJobs_(rows, dates) {
+  const jobs = {};
+  let cur = null;
+  for (let i = 1; i < rows.length; i++) {
+    const r = rows[i];
+    const cust = String(r[1] || '').trim();
+    if (cust.toUpperCase() === 'TOTAL') break;
+    const order = String(r[2] || '').replace(/\D/g, '');
+    if (order) { cur = null; continue; }
+    const pay = psMoney_(r[5]), paid = psYmd_(dates[i][4], r[4]);
+    if (cust && pay && paid) {
+      const key = 'job-' + paid + '-' + cust.toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '');
+      cur = jobs[key] = {
+        customer: cust, description: String(r[3] || '').trim(), date: paid, row: i + 1,
+        gross: psRound_(pay), vat: psRound_(psMoney_(r[6]) || 0), fee: psRound_(psMoney_(r[7]) || 0),
+        refund: psRound_(psMoney_(r[8]) || 0), ex: 0, costVat: 0, inc: 0, suppliers: [], lines: 0,
+      };
+    } else if (cust && cur && cust.toLowerCase() !== cur.customer.toLowerCase()) {
+      cur = null;
+    }
+    const ex = psMoney_(r[15]);
+    if (cur && ex !== null) {
+      const v = psMoney_(r[16]) || 0, inc = psMoney_(r[17]);
+      cur.ex += ex; cur.costVat += v; cur.inc += (inc === null ? ex + v : inc); cur.lines++;
+      const sup = String(r[12] || '').trim();
+      if (sup && cur.suppliers.indexOf(sup) < 0) cur.suppliers.push(sup);
+    }
+  }
+  Object.keys(jobs).forEach(function (k) {
+    const j = jobs[k];
+    j.ex = psRound_(j.ex); j.costVat = psRound_(j.costVat); j.inc = psRound_(j.inc); j.suppliers = j.suppliers.join(', ');
+  });
+  return { jobs: jobs };
 }
 
 /** Run ONCE: pairs this sheet with the store, sets the hourly timer, does a first sync. */
