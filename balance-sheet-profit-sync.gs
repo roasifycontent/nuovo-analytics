@@ -1,0 +1,106 @@
+/**
+ * Nuovo Luxury — Balance Sheet → Profit page cost sync  (2026-12-08)
+ *
+ * Lives in the Balance Sheet Tracker's Apps Script project, next to the Shopify
+ * order sync. Every hour it reads the supplier-cost columns of the 2026 tab and
+ * pushes one total per order number to the Profit page's online store, so a cost
+ * typed into the sheet shows on analytics.nuovoluxury.co.uk/profit within the hour.
+ *
+ * Same rules as scripts/sync-sheet-costs.py in the analytics repo (keep them in step):
+ *   B customer, C order number, M supplier, P cost ex VAT, Q VAT, R total inc VAT.
+ *   A supplier line with no order number belongs to the order above it when the
+ *   customer cell is blank or the same; a line for a different customer with no
+ *   order number is left out. Stops at the TOTAL row. Refuses to sync if it finds
+ *   fewer than 20 orders (the tab probably changed shape).
+ *
+ * No password is pasted anywhere. The script makes its own key on first run, keeps
+ * it in Script Properties, and registers only its fingerprint with the store. The
+ * key can replace the sheet-cost list and nothing else.
+ *
+ * SETUP: run setupProfitSync ONCE (pairing has to be opened on the store side first).
+ */
+
+const PS_URL = 'https://miegnvonrezibvnoadsy.supabase.co/rest/v1/rpc/';
+const PS_KEY = 'sb_publishable_iyYIxQLg0kSOLL5AvMas0Q_UcccN9Ru'; // publishable, useless on its own
+const PS_TAB = '2026';
+
+function psMoney_(v) {
+  const s = String(v == null ? '' : v).replace(/[£,\s]/g, '');
+  if (s === '' || isNaN(Number(s))) return null;
+  return Number(s);
+}
+
+function psRound_(n) { return Math.round(n * 100) / 100; }
+
+function psBuild_(rows) {
+  const out = {};
+  let lastOrder = null, lastCust = null;
+  for (let i = 1; i < rows.length; i++) {
+    const r = rows[i];
+    const cust = String(r[1] || '').trim();
+    const order = String(r[2] || '').split('.')[0].replace(/\D/g, '');
+    if (cust.toUpperCase() === 'TOTAL') break;
+    if (order) { lastOrder = order; lastCust = cust || lastCust; }
+    else if (cust && lastCust && cust.toLowerCase() !== lastCust.toLowerCase()) { lastOrder = null; lastCust = cust; }
+    const ex = psMoney_(r[15]);
+    if (ex === null || !lastOrder) continue;
+    const vat = psMoney_(r[16]) || 0;
+    let inc = psMoney_(r[17]);
+    if (inc === null) inc = ex + vat;
+    const o = out[lastOrder] || (out[lastOrder] = { ex: 0, vat: 0, inc: 0, suppliers: [], lines: 0 });
+    o.ex += ex; o.vat += vat; o.inc += inc; o.lines += 1;
+    const sup = String(r[12] || '').trim();
+    if (sup && o.suppliers.indexOf(sup) < 0) o.suppliers.push(sup);
+  }
+  Object.keys(out).forEach(function (k) {
+    const o = out[k];
+    o.ex = psRound_(o.ex); o.vat = psRound_(o.vat); o.inc = psRound_(o.inc);
+    o.suppliers = o.suppliers.join(', ');
+  });
+  return out;
+}
+
+function psToken_() {
+  const p = PropertiesService.getScriptProperties();
+  let t = p.getProperty('PROFIT_SYNC_KEY');
+  if (!t) { t = Utilities.getUuid() + Utilities.getUuid(); p.setProperty('PROFIT_SYNC_KEY', t); }
+  return t;
+}
+
+function psHex_(s) {
+  return Utilities.computeDigest(Utilities.DigestAlgorithm.SHA_256, s, Utilities.Charset.UTF_8)
+    .map(function (b) { return ('0' + ((b + 256) % 256).toString(16)).slice(-2); }).join('');
+}
+
+function psRpc_(fn, body) {
+  const res = UrlFetchApp.fetch(PS_URL + fn, {
+    method: 'post', contentType: 'application/json',
+    headers: { apikey: PS_KEY, Authorization: 'Bearer ' + PS_KEY },
+    payload: JSON.stringify(body), muteHttpExceptions: true,
+  });
+  return { code: res.getResponseCode(), text: res.getContentText() };
+}
+
+/** Runs every hour. Safe to run by hand at any time. */
+function syncProfitCosts() {
+  const sh = SpreadsheetApp.getActive().getSheetByName(PS_TAB);
+  if (!sh) throw new Error('Tab "' + PS_TAB + '" not found');
+  const rows = sh.getRange(1, 1, sh.getLastRow(), 19).getDisplayValues();
+  const costs = psBuild_(rows);
+  const n = Object.keys(costs).length;
+  if (n < 20) throw new Error('Only ' + n + ' orders with a cost found, not syncing');
+  const r = psRpc_('profit_sheet_sync', { p_token: psToken_(), p_value: costs });
+  if (r.code !== 200) throw new Error('Profit sync failed: ' + r.code + ' ' + r.text);
+  Logger.log(n + ' orders with a supplier cost: ' + r.text);
+}
+
+/** Run ONCE: pairs this sheet with the store, sets the hourly timer, does a first sync. */
+function setupProfitSync() {
+  const r = psRpc_('profit_sheet_register', { p_hash: psHex_(psToken_()) });
+  if (r.code !== 200 || r.text.trim() !== 'true') throw new Error('Pairing is not open on the store side: ' + r.code + ' ' + r.text);
+  ScriptApp.getProjectTriggers()
+    .filter(function (t) { return t.getHandlerFunction() === 'syncProfitCosts'; })
+    .forEach(function (t) { ScriptApp.deleteTrigger(t); });
+  ScriptApp.newTrigger('syncProfitCosts').timeBased().everyHours(1).create();
+  syncProfitCosts();
+}
