@@ -7,6 +7,7 @@
 <link href="https://fonts.googleapis.com/css2?family=DM+Mono:wght@300;400;500&family=Syne:wght@400;500;600;700;800&display=swap" rel="stylesheet">
 <script src="https://cdnjs.cloudflare.com/ajax/libs/Chart.js/4.4.1/chart.umd.min.js"></script>
 <script src="https://accounts.google.com/gsi/client" async></script>
+<script src="/cloud-sync.js"></script>
 <style>
 :root{--bg:#0a0a0b;--bg2:#111113;--bg3:#17171a;--border:rgba(255,255,255,0.07);--border2:rgba(255,255,255,0.12);--text:#f0efe8;--muted:#a8a49e;--dim:#6a6660;--gold:#d4a843;--red:#f87171;--green:#10b981;--chatgpt:#10b981;--chart-grid:rgba(255,255,255,0.04);--chart-tick:#7a7975}
 html.light{--bg:#f5f3ef;--bg2:#ffffff;--bg3:#eae7e1;--border:rgba(0,0,0,0.08);--border2:rgba(0,0,0,0.13);--text:#1a1a1a;--muted:#6b6560;--dim:#9a958e;--gold:#b8902e;--red:#dc2626;--green:#059669;--chart-grid:rgba(0,0,0,0.06);--chart-tick:#6b6560}
@@ -189,6 +190,7 @@ h1{font-size:22px;font-weight:700;margin-bottom:8px;text-align:left}
         <a href="/profit">Profit</a>
       </div>
       <div class="live"><span class="pulse"></span><span id="fst">Live</span></div>
+      <span id="cloud-status" style="font-family:'DM Mono',monospace;font-size:10px;color:var(--dim);margin-left:10px" title="Spend typed here is stored online, not just in this browser"></span>
     </div>
     <div class="tr">
       <div class="dr" id="dr">
@@ -491,14 +493,15 @@ async function fetchBingSheetSpend(){
 function loadMsSpend(){
   const d=localStorage.getItem('nuovo_microsoft_spend_daily');
   const m=localStorage.getItem('nuovo_microsoft_spend_monthly');
-  if(d)document.getElementById('ms-daily').value=d;
-  if(m)document.getElementById('ms-monthly').value=m;
+  document.getElementById('ms-daily').value=parseFloat(d)>0?d:'';
+  document.getElementById('ms-monthly').value=parseFloat(m)>0?m:'';
 }
 function saveMsSpend(){
   const d=document.getElementById('ms-daily').value;
   const m=document.getElementById('ms-monthly').value;
-  if(d)localStorage.setItem('nuovo_microsoft_spend_daily',d);else localStorage.removeItem('nuovo_microsoft_spend_daily');
-  if(m)localStorage.setItem('nuovo_microsoft_spend_monthly',m);else localStorage.removeItem('nuovo_microsoft_spend_monthly');
+  // Stored as numbers, here and online (NuovoCloud.set only saves when the figure changed).
+  NuovoCloud.set('nuovo_microsoft_spend_daily',parseFloat(d)||0);
+  NuovoCloud.set('nuovo_microsoft_spend_monthly',parseFloat(m)||0);
 }
 function getMsManualDaily(){
   const d=parseFloat(document.getElementById('ms-daily').value)||0;
@@ -551,6 +554,8 @@ window.addEventListener('load',()=>{
 });
 
 function launch(){
+  // Manual Microsoft spend typed on another device: pull it and redraw if it changed.
+  NuovoCloud.pull().then(function(changed){if(changed.length){loadMsSpend();recalcAll();}});
   document.getElementById('setup').style.display='none';
   document.getElementById('dashboard').style.display='block';
   document.getElementById('ms-widget').style.display='block';
