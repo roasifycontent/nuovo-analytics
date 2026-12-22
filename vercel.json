@@ -2,14 +2,45 @@
   "version": 2,
   "cleanUrls": true,
   "rewrites": [
-    { "source": "/ai", "destination": "/ai/index.html" },
-    { "source": "/paid", "destination": "/paid/index.html" },
-    { "source": "/paid/campaign/(.*)", "destination": "/paid/campaign" },
-    { "source": "/organic", "destination": "/organic/index.html" },
-    { "source": "/pergoenvision", "destination": "/pergoenvision/index.html" },
-    { "source": "/performance", "destination": "/performance/index.html" },
-    { "source": "/product", "destination": "/product/index.html" },
-    { "source": "/changes", "destination": "/changes/index.html" },
-    { "source": "/profit", "destination": "/profit/index.html" }
+    {
+      "source": "/ai",
+      "destination": "/ai/index.html"
+    },
+    {
+      "source": "/paid",
+      "destination": "/paid/index.html"
+    },
+    {
+      "source": "/paid/campaign/(.*)",
+      "destination": "/paid/campaign"
+    },
+    {
+      "source": "/organic",
+      "destination": "/organic/index.html"
+    },
+    {
+      "source": "/pergoenvision",
+      "destination": "/pergoenvision/index.html"
+    },
+    {
+      "source": "/performance",
+      "destination": "/performance/index.html"
+    },
+    {
+      "source": "/product",
+      "destination": "/product/index.html"
+    },
+    {
+      "source": "/changes",
+      "destination": "/changes/index.html"
+    },
+    {
+      "source": "/enquiries",
+      "destination": "/enquiries/index.html"
+    },
+    {
+      "source": "/profit",
+      "destination": "/profit/index.html"
+    }
   ]
 }

@@ -156,7 +156,7 @@ h1{font-size:22px;font-weight:700;margin-bottom:8px}
 .ann-btn{background:var(--gold);border:none;border-radius:6px;padding:9px 14px;color:#0a0a0b;font-family:'Syne',sans-serif;font-size:11px;font-weight:600;letter-spacing:0.08em;text-transform:uppercase;cursor:pointer;transition:opacity 0.2s}
 .ann-btn:hover{opacity:0.85}
 .ann-btn:disabled{opacity:0.4;cursor:not-allowed}
-.ann-list{margin-top:18px;border-top:0.5px solid var(--border);padding-top:14px;max-height:240px;overflow-y:auto}
+.ann-list{margin-top:18px;border-top:0.5px solid var(--border);padding-top:14px;max-height:520px;overflow-y:auto}
 .ann-row{display:grid;grid-template-columns:90px 90px 1fr auto auto;gap:10px;align-items:center;padding:8px 0;border-bottom:0.5px solid var(--border);font-size:12px}
 .ann-row:last-child{border-bottom:none}
 .ann-date{font-family:'DM Mono',monospace;color:var(--gold);font-size:11px}
@@ -167,6 +167,16 @@ h1{font-size:22px;font-weight:700;margin-bottom:8px}
 .ann-url a:hover{color:var(--gold)}
 .ann-del{background:none;border:none;color:var(--dim);cursor:pointer;font-size:14px;padding:2px 8px;border-radius:4px;transition:all 0.2s}
 .ann-del:hover{color:var(--red);background:rgba(248,113,113,0.08)}
+.ann-click{cursor:pointer}.ann-click:hover .ann-desc{color:var(--gold)}
+.ann-more{font-family:'DM Mono',monospace;font-size:10px;color:var(--dim);margin-left:6px}
+.ann-detail{display:none;padding:8px 4px 18px 100px;font-size:13px;line-height:1.6;color:var(--muted)}
+.ann-detail.open{display:block}
+.md-h{color:var(--text);font-weight:600;margin:14px 0 6px}.md-h1{font-family:'Fraunces',serif;font-size:18px;font-weight:400}.md-h2{font-size:14px;color:var(--gold)}
+.md-p{margin:6px 0}.md-li{padding-left:14px;position:relative;margin:3px 0}.md-li::before{content:'·';position:absolute;left:3px;color:var(--gold)}
+.md-hr{border:none;border-top:0.5px solid var(--border);margin:14px 0}
+.md-t{border-collapse:collapse;margin:8px 0;font-size:12px;width:100%}.md-t th,.md-t td{border:0.5px solid var(--border2);padding:5px 8px;text-align:left;vertical-align:top}.md-t th{color:var(--text);background:var(--bg3)}
+.ann-detail code{font-family:'DM Mono',monospace;font-size:11.5px;background:var(--bg3);padding:1px 5px;border-radius:4px}
+@media(max-width:900px){.ann-detail{padding-left:4px}}
 
 /* Chart container */
 .chart-wrap{position:relative;height:260px;margin-top:6px}
@@ -227,6 +237,7 @@ h1{font-size:22px;font-weight:700;margin-bottom:8px}
         <a href="/performance">Performance</a>
         <a href="/product">Products</a>
         <a href="/changes" class="active">SEO Changes</a>
+        <a href="/enquiries">Enquiries</a>
         <a href="/profit">Profit</a>
       </div>
       <div class="live"><span class="pulse"></span><span id="fst">Live</span></div>
@@ -447,7 +458,7 @@ function startOAuth(state){
     client_id:CLIENT_ID,
     redirect_uri:window.location.origin+'/changes',
     response_type:'token',
-    scope:'https://www.googleapis.com/auth/analytics.readonly https://www.googleapis.com/auth/webmasters.readonly',
+    scope:'openid email https://www.googleapis.com/auth/analytics.readonly https://www.googleapis.com/auth/webmasters.readonly https://www.googleapis.com/auth/spreadsheets.readonly',
     include_granted_scopes:'true',
     state:state||'sign-in'
   });
@@ -478,7 +489,11 @@ function launch(){
 }
 
 // --- GA4 with country filter ---
-const EXCLUDE_COUNTRY={notExpression:{filter:{fieldName:'country',stringFilter:{matchType:'EXACT',value:'Vietnam'}}}};
+// Traffic filter on every GA4 query: drops Vietnam (old spam) and BOT traffic, i.e. Direct sessions from
+// outside the UK/Ireland. Since late 2026 ~2,000 sessions a month arrive this way (US, Singapore, Brazil,
+// China...): no engagement, fake checkouts, never a sale. Real sales are unaffected (checked 22 Dec 2026).
+const BOT_FILTER={notExpression:{andGroup:{expressions:[{filter:{fieldName:'sessionDefaultChannelGroup',stringFilter:{matchType:'EXACT',value:'Direct'}}},{notExpression:{filter:{fieldName:'country',inListFilter:{values:['United Kingdom','Ireland','Jersey','Guernsey','Isle of Man']}}}}]}}};
+const EXCLUDE_COUNTRY={andGroup:{expressions:[{notExpression:{filter:{fieldName:'country',stringFilter:{matchType:'EXACT',value:'Vietnam'}}}},BOT_FILTER]}};
 function withCountryFilter(body){
   const b={...body};
   if(!b.dimensionFilter)b.dimensionFilter=EXCLUDE_COUNTRY;
@@ -492,7 +507,7 @@ async function ga4(body){
   if(!r.ok){
     const e=await r.json().catch(()=>({}));
     const msg=e.error?.message||'';
-    if(/remove country|incompatible/i.test(msg)){
+    if(/remove |incompatible/i.test(msg)){
       r=await fetch(url,{method:'POST',headers:hdrs,body:JSON.stringify(body)});
       if(r.ok)return r.json();
       const e2=await r.json().catch(()=>({}));const err2=new Error(e2.error?.message||'GA4 '+r.status);err2.status=r.status;throw err2;
@@ -558,6 +573,7 @@ function posClass(p){if(p<=3)return'pos-1-3';if(p<=10)return'pos-4-10';if(p<=20)
 function fmtInt(v){return v>0?Math.round(v).toLocaleString('en-GB'):'—';}
 function fmtPct(v,decimals=1){return(v*100).toFixed(decimals)+'%';}
 function cleanPath(p){return(p||'').replace(/^https?:\/\/[^/]+/,'')||'/';}
+function pageLabel(p){const c=cleanPath(p);return c==='/'?'Homepage':c;}
 
 // --- Main refresh ---
 async function refresh(){
@@ -849,7 +865,7 @@ function renderSummary(pgRows, kwRows, newKw, lostKw, gscOk){
     if(Math.abs(pct)>=3){
       const cls=pct>0?'up':'warn';
       const icon=pct>0?'📈':'📉';
-      lines.push({cls,icon,html:`Organic traffic <strong>${pct>0?'up':'down'} ${Math.abs(pct)}%</strong> week-over-week — ${totalNow.toLocaleString('en-GB')} sessions this week vs ${totalPrev.toLocaleString('en-GB')} last week.`});
+      lines.push({cls,icon,html:`Organic traffic <strong>${pct>0?'up':'down'} ${Math.abs(pct)}%</strong> week on week: ${totalNow.toLocaleString('en-GB')} sessions this week vs ${totalPrev.toLocaleString('en-GB')} last week.`});
     }
   }
 
@@ -857,14 +873,14 @@ function renderSummary(pgRows, kwRows, newKw, lostKw, gscOk){
   const winners=pgRows.filter(r=>r.sessDelta>0&&r.prevSess>=5).sort((a,b)=>b.sessDelta-a.sessDelta);
   if(winners.length){
     const w=winners[0];
-    lines.push({cls:'up',icon:'🚀',html:`<strong>${cleanPath(w.page)}</strong> added <strong>+${w.sessDelta}</strong> sessions this week (${w.nowSess} vs ${w.prevSess}).`});
+    lines.push({cls:'up',icon:'🚀',html:`<strong>${pageLabel(w.page)}</strong> added <strong>+${w.sessDelta}</strong> sessions this week (${w.nowSess} vs ${w.prevSess}).`});
   }
 
   // 3. Concerning drop
   const droppers=pgRows.filter(r=>r.prevSess>=20&&r.pctChange<=-0.3).sort((a,b)=>a.sessDelta-b.sessDelta);
   if(droppers.length){
     const d=droppers[0];
-    lines.push({cls:'warn',icon:'⚠',html:`<strong>${cleanPath(d.page)}</strong> dropped ${Math.abs(Math.round(d.pctChange*100))}% — review the page for ranking losses or technical issues.`});
+    lines.push({cls:'warn',icon:'⚠',html:`<strong>${pageLabel(d.page)}</strong> dropped ${Math.abs(Math.round(d.pctChange*100))}% — review the page for ranking losses or technical issues.`});
   }
 
   if(gscOk){
@@ -928,19 +944,43 @@ function deleteAnnotation(id){
   renderAnnotations();
   if(window._trendData)renderTrendChart(window._trendData);
 }
+function annEsc(x){return String(x??'').replace(/[&<>"]/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));}
+function annPlain(x){return String(x).replace(/^[#>*\-\s]+/,'').replace(/\*\*|__|`/g,'').trim();}
+function annTitle(d){
+  const lines=String(d||'').split('\n').map(annPlain).filter(l=>l&&!/^-{3,}$/.test(l)&&!/^\|/.test(l));
+  let t=lines[0]||'';
+  if(/changelog/i.test(t)&&lines[1])t=lines[1];          // "Nuovo Luxury SEO Changelog, 2 June" → use the real headline
+  return t.length>150?t.slice(0,147)+'…':t;
+}
+function annMd(d){ // small markdown renderer: headings, lists, tables, bold, code
+  const L=String(d||'').split('\n');let h='',tbl=[];
+  const inl=x=>annEsc(x).replace(/\*\*(.+?)\*\*/g,'<b>$1</b>').replace(/`(.+?)`/g,'<code>$1</code>');
+  const flush=()=>{if(!tbl.length)return;const rows=tbl.filter(r=>!/^\|\s*:?-{2,}/.test(r)).map(r=>r.replace(/^\||\|$/g,'').split(/(?<!\\)\|/).map(c=>inl(c.trim().replace(/\\\|/g,'|'))));
+    h+='<table class="md-t">'+rows.map((r,i)=>'<tr>'+r.map(c=>i?`<td>${c}</td>`:`<th>${c}</th>`).join('')+'</tr>').join('')+'</table>';tbl=[];};
+  for(const raw of L){const l=raw.trim();
+    if(l.startsWith('|')){tbl.push(l);continue;}flush();
+    if(!l)continue;
+    if(/^-{3,}$/.test(l)){h+='<hr class="md-hr">';continue;}
+    const m=l.match(/^(#{1,4})\s+(.*)/);if(m){h+=`<div class="md-h md-h${m[1].length}">${inl(m[2])}</div>`;continue;}
+    if(/^[-*]\s+/.test(l)){h+=`<div class="md-li">${inl(l.replace(/^[-*]\s+/,''))}</div>`;continue;}
+    h+=`<p class="md-p">${inl(l)}</p>`;}
+  flush();return h;
+}
+function toggleAnn(id){const el=document.getElementById('ann-d-'+id);if(el)el.classList.toggle('open');}
 function renderAnnotations(){
   const arr=loadAnnotations().sort((a,b)=>b.date.localeCompare(a.date));
   const el=document.getElementById('ann-list');
-  if(!arr.length){el.innerHTML='<div class="empty">No annotations yet — log a change above and it will appear here and on the chart.</div>';return;}
+  if(!arr.length){el.innerHTML='<div class="empty">No annotations yet. Log a change above and it will appear here and on the chart.</div>';return;}
   el.innerHTML=arr.map(a=>{
-    const urlPart=a.url?`<span class="ann-url"><a href="${a.url}" target="_blank" title="${a.url}">${cleanPath(a.url)||a.url}</a></span>`:`<span class="ann-url">—</span>`;
-    return `<div class="ann-row">
-      <span class="ann-date">${a.date}</span>
-      <span class="ann-type">${a.type}</span>
-      <span class="ann-desc" title="${a.description}">${a.description}</span>
+    const long=String(a.description||'').length>160||/\n/.test(a.description||'');
+    const urlPart=a.url?`<span class="ann-url"><a href="${annEsc(a.url)}" target="_blank" title="${annEsc(a.url)}">${annEsc(pageLabel(a.url)||a.url)}</a></span>`:`<span class="ann-url">—</span>`;
+    return `<div class="ann-item"><div class="ann-row${long?' ann-click':''}" ${long?`onclick="toggleAnn(${a.id})"`:''}>
+      <span class="ann-date">${annEsc(a.date)}</span>
+      <span class="ann-type">${annEsc(a.type)}</span>
+      <span class="ann-desc" title="${annEsc(annTitle(a.description))}">${annEsc(annTitle(a.description))}${long?' <span class="ann-more">details ▾</span>':''}</span>
       ${urlPart}
-      <button class="ann-del" onclick="deleteAnnotation(${a.id})" title="Delete">✕</button>
-    </div>`;
+      <button class="ann-del" onclick="event.stopPropagation();deleteAnnotation(${a.id})" title="Delete">✕</button>
+    </div>${long?`<div class="ann-detail" id="ann-d-${a.id}">${annMd(a.description)}</div>`:''}</div>`;
   }).join('');
 }
 
@@ -1043,7 +1083,7 @@ function renderTrendChart(points){
               const date=labels[idx];
               const anns=loadAnnotations().filter(a=>a.date===date);
               if(!anns.length)return null;
-              return anns.map(a=>`${a.type}: ${a.description}`);
+              return anns.map(a=>`${a.type}: ${annTitle(a.description)}`);
             }
           }
         }
@@ -1063,8 +1103,9 @@ function renderTrendChart(points){
         },
         y:{
           title:{display:true,text:'Organic sessions',color:themeColor('--dim'),font:{family:'DM Mono',size:10}},
+          beginAtZero:true,
           grid:{color:themeColor('--chart-grid')},
-          ticks:{color:themeColor('--chart-tick'),font:{family:'DM Mono',size:10},precision:0,beginAtZero:true}
+          ticks:{color:themeColor('--chart-tick'),font:{family:'DM Mono',size:10},precision:0}
         }
       }
     },

@@ -159,7 +159,7 @@ h1{font-size:22px;font-weight:700;margin-bottom:8px;text-align:left}
         <a href="/performance" style="font-size:11px;color:var(--muted);text-decoration:none;padding:5px 12px;border-radius:6px;letter-spacing:0.05em;text-transform:uppercase">Performance</a>
         <a href="/product" style="font-size:11px;color:var(--muted);text-decoration:none;padding:5px 12px;border-radius:6px;letter-spacing:0.05em;text-transform:uppercase">Products</a>
         <a href="/changes" style="font-size:11px;color:var(--muted);text-decoration:none;padding:5px 12px;border-radius:6px;letter-spacing:0.05em;text-transform:uppercase">SEO Changes</a>
-        <a href="/profit" style="font-size:11px;color:var(--muted);text-decoration:none;padding:5px 12px;border-radius:6px;letter-spacing:0.05em;text-transform:uppercase">Profit</a>
+        <a href="/enquiries" style="font-size:11px;color:var(--muted);text-decoration:none;padding:5px 12px;border-radius:6px;letter-spacing:0.05em;text-transform:uppercase">Enquiries</a>
       </div>
       <div class="live"><span class="pulse"></span><span id="fst">Live</span></div>
     </div>
@@ -313,7 +313,7 @@ let token=null,charts={};
 // sign-in below stays as the manual fallback; this renews the token silently
 // before it expires so the user isn't logged out roughly every hour.
 const TK={tok:'nuovo_access_token',exp:'nuovo_token_expiry',email:'nuovo_user_email',legacy:'nuovo_token'};
-const OAUTH_SCOPE='https://www.googleapis.com/auth/analytics.readonly https://www.googleapis.com/auth/webmasters.readonly';
+const OAUTH_SCOPE='openid email https://www.googleapis.com/auth/analytics.readonly https://www.googleapis.com/auth/webmasters.readonly https://www.googleapis.com/auth/spreadsheets.readonly';
 let _tokenClient=null,_refreshTimer=null,_refreshing=null;
 function storeToken(tok,expiresIn){
   if(!tok)return;
@@ -422,7 +422,7 @@ function startOAuth(state){
     client_id:CLIENT_ID,
     redirect_uri:window.location.origin+'/ai',
     response_type:'token',
-    scope:'https://www.googleapis.com/auth/analytics.readonly https://www.googleapis.com/auth/webmasters.readonly',
+    scope:'openid email https://www.googleapis.com/auth/analytics.readonly https://www.googleapis.com/auth/webmasters.readonly https://www.googleapis.com/auth/spreadsheets.readonly',
     include_granted_scopes:'true',
     state:state||'sign-in'
   });
@@ -604,7 +604,11 @@ async function refresh(){
   const url=`https://analyticsdata.googleapis.com/v1beta/properties/${PROP}:runReport`;
   const ai=Object.values(SOURCES).flatMap(s=>s.terms).join('|');
   const dr=[dateRange];
-  const fil={filter:{fieldName:'sessionSource',stringFilter:{matchType:'PARTIAL_REGEXP',value:ai}}};
+  // Organic AI referrals only. ChatGPT Ads (utm_source=chatgpt, utm_medium=paid, live since 15 Dec 2026)
+  // used to land in "ChatGPT" here and made up over half of it; they now show on the Paid Ads page.
+  const fil={andGroup:{expressions:[
+    {filter:{fieldName:'sessionSource',stringFilter:{matchType:'PARTIAL_REGEXP',value:ai}}},
+    {notExpression:{filter:{fieldName:'sessionMedium',inListFilter:{values:['paid','cpc','ppc']}}}}]}};
   try{
     const EV_NAMES=['form_submit','add_to_cart','begin_checkout','purchase'];
     const queries=[
@@ -650,7 +654,11 @@ async function refresh(){
   }
 }
 
-const EXCLUDE_COUNTRY={notExpression:{filter:{fieldName:'country',stringFilter:{matchType:'EXACT',value:'Vietnam'}}}};
+// Traffic filter on every GA4 query: drops Vietnam (old spam) and BOT traffic, i.e. Direct sessions from
+// outside the UK/Ireland. Since late 2026 ~2,000 sessions a month arrive this way (US, Singapore, Brazil,
+// China...): no engagement, fake checkouts, never a sale. Real sales are unaffected (checked 22 Dec 2026).
+const BOT_FILTER={notExpression:{andGroup:{expressions:[{filter:{fieldName:'sessionDefaultChannelGroup',stringFilter:{matchType:'EXACT',value:'Direct'}}},{notExpression:{filter:{fieldName:'country',inListFilter:{values:['United Kingdom','Ireland','Jersey','Guernsey','Isle of Man']}}}}]}}};
+const EXCLUDE_COUNTRY={andGroup:{expressions:[{notExpression:{filter:{fieldName:'country',stringFilter:{matchType:'EXACT',value:'Vietnam'}}}},BOT_FILTER]}};
 function withCountryFilter(body){
   // The Vietnam exclusion is a `country` dimensionFilter, which GA4 rejects (400
   // INVALID_ARGUMENT) on cost metrics (advertiserAd*, returnOnAdSpend) and item-scoped
@@ -673,7 +681,7 @@ async function ga4(url,body){
   if(!r.ok){
     const e=await r.json().catch(()=>({}));
     const msg=e.error?.message||'';if(msg)console.error('[GA4]',r.status,msg);
-    if(/remove country|incompatible/i.test(msg)){
+    if(/remove |incompatible/i.test(msg)){
       r=await fetch(url,{method:'POST',headers:hdrs(),body:JSON.stringify(body)});
       if(r.ok)return r.json();
       const e2=await r.json().catch(()=>({}));const err2=new Error(e2.error?.message||'API '+r.status);err2.status=r.status;throw err2;

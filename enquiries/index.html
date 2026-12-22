@@ -1,0 +1,461 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Enquiries — Nuovo Luxury</title>
+<link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'><text y='28' font-size='28'>N</text></svg>">
+<link href="https://fonts.googleapis.com/css2?family=DM+Mono:wght@300;400;500&family=Fraunces:opsz,wght@9..144,300;9..144,400;9..144,500;9..144,600&family=Syne:wght@400;500;600;700;800&display=swap" rel="stylesheet">
+<script src="https://cdnjs.cloudflare.com/ajax/libs/Chart.js/4.4.1/chart.umd.min.js"></script>
+<script src="https://accounts.google.com/gsi/client" async defer></script>
+<!--
+  ENQUIRIES: real enquiries (Leads 2026 sheet) and the sales they became.
+  Data: the balance sheet's "Leads (matched)" and "Attribution" tabs, rebuilt hourly by the
+  Apps Script in sale-attribution.gs, read here with the signed-in user's own Google token
+  (spreadsheets.readonly), so nothing personal passes through our server. Google Ads spend per
+  campaign comes from GA4 (advertiserAdCost); Microsoft Ads spend from /api/bing-spend.
+-->
+<style>
+:root{
+  --bg:#0a0a0b;--bg2:#111113;--bg3:#17171a;
+  --border:rgba(255,255,255,0.07);--border2:rgba(255,255,255,0.12);
+  --text:#f5f3ec;--muted:#b5b1a8;--dim:#7d7972;
+  --gold:#d4a843;--green:#10b981;--red:#f87171;--purple:#a78bfa;
+  --chart-grid:rgba(255,255,255,0.05);--chart-tick:#a8a49e;
+}
+html.light{
+  --bg:#f5f3ef;--bg2:#ffffff;--bg3:#eae7e1;
+  --border:rgba(0,0,0,0.08);--border2:rgba(0,0,0,0.13);
+  --text:#1a1a1a;--muted:#6b6560;--dim:#9a958e;
+  --gold:#b8902e;--red:#dc2626;--green:#059669;--purple:#7c3aed;
+  --chart-grid:rgba(0,0,0,0.06);--chart-tick:#6b6560;
+}
+*{box-sizing:border-box;margin:0;padding:0}
+html{background:var(--bg);color:var(--text);font-family:'Syne',sans-serif;font-size:15px}
+body{min-height:100vh}
+.topbar{display:flex;align-items:center;justify-content:space-between;padding:16px 28px;border-bottom:0.5px solid var(--border);position:sticky;top:0;background:var(--bg);z-index:10;gap:12px;flex-wrap:wrap}
+.tl{display:flex;align-items:center;gap:20px;flex-wrap:wrap}
+.logo{font-size:11px;letter-spacing:0.2em;color:var(--muted);text-transform:uppercase;white-space:nowrap}
+.logo span{color:var(--gold)}
+.nav{display:flex;gap:4px;flex-wrap:wrap}
+.nav a{font-size:11px;color:var(--muted);text-decoration:none;padding:5px 12px;border-radius:6px;letter-spacing:0.05em;text-transform:uppercase;white-space:nowrap}
+.nav a:hover{color:var(--text)}
+.nav a.active{background:var(--bg2);color:var(--text);border:0.5px solid var(--border2)}
+.tr{display:flex;align-items:center;gap:8px;flex-wrap:wrap}
+.bsm{background:var(--bg2);border:0.5px solid var(--border2);border-radius:6px;padding:5px 12px;color:var(--text);font-family:'Syne',sans-serif;font-size:11px;cursor:pointer}
+.bsm:hover{border-color:var(--gold)}
+.bsm.active{background:var(--gold);color:#0a0a0b;border-color:var(--gold)}
+.live{font-size:11px;color:var(--muted);font-family:'DM Mono',monospace}
+.main{padding:28px;max-width:1400px;margin:0 auto}
+
+.hero{background:linear-gradient(135deg,rgba(212,168,67,0.09) 0%,var(--bg2) 70%);border:0.5px solid var(--border2);border-radius:16px;padding:30px 34px;margin-bottom:22px;position:relative;overflow:hidden}
+.hero::before{content:'';position:absolute;top:0;left:0;right:0;height:2px;background:linear-gradient(90deg,transparent,var(--gold),transparent);opacity:0.6}
+.eyebrow{font-size:10px;letter-spacing:0.25em;color:var(--gold);text-transform:uppercase;font-family:'DM Mono',monospace;margin-bottom:12px}
+.hero h1{font-family:'Fraunces',serif;font-weight:300;font-size:30px;line-height:1.15;margin-bottom:8px}
+.hero h1 em{color:var(--gold)}
+.hero p{color:var(--muted);font-size:13px;line-height:1.6;max-width:760px}
+.insights{margin-top:18px;display:grid;gap:8px}
+.insight{display:flex;gap:10px;font-size:13.5px;line-height:1.5}
+.insight b{color:var(--gold);font-weight:600}
+.insight .dot{width:6px;height:6px;border-radius:50%;background:var(--gold);margin-top:8px;flex-shrink:0}
+
+.kpis{display:grid;grid-template-columns:repeat(5,1fr);gap:12px;margin-bottom:22px}
+@media(max-width:1100px){.kpis{grid-template-columns:repeat(2,1fr)}}
+.kpi{background:var(--bg2);border:0.5px solid var(--border);border-radius:12px;padding:16px 18px;position:relative;overflow:hidden}
+.kpi::after{content:'';position:absolute;left:0;top:0;bottom:0;width:2px;background:var(--accent,var(--gold));opacity:0.8}
+.kpi-l{font-size:10px;letter-spacing:0.12em;text-transform:uppercase;color:var(--muted);font-family:'DM Mono',monospace}
+.kpi-v{font-family:'Fraunces',serif;font-size:30px;font-weight:400;margin:6px 0 2px;font-feature-settings:'tnum'}
+.kpi-s{font-size:11px;color:var(--dim);font-family:'DM Mono',monospace;line-height:1.5}
+.up{color:var(--green)}.down{color:var(--red)}
+
+.card{background:var(--bg2);border:0.5px solid var(--border);border-radius:12px;padding:20px 22px;margin-bottom:18px}
+.ct{font-size:11px;letter-spacing:0.1em;text-transform:uppercase;color:var(--muted);margin-bottom:14px;display:flex;justify-content:space-between;align-items:baseline;gap:10px;flex-wrap:wrap}
+.ct small{font-family:'DM Mono',monospace;text-transform:none;letter-spacing:0;color:var(--dim);font-size:11px}
+.grid2{display:grid;grid-template-columns:2fr 1fr;gap:18px}
+.grid2b{display:grid;grid-template-columns:1fr 1fr;gap:18px}
+@media(max-width:1000px){.grid2,.grid2b{grid-template-columns:1fr}}
+.grid2>.card,.grid2b>.card{margin-bottom:0}
+.row-gap{margin-bottom:18px}
+.chart{position:relative;height:280px}
+.chart.sm{height:250px}
+
+table{width:100%;border-collapse:collapse;font-size:13px}
+th{font-size:10px;letter-spacing:0.08em;text-transform:uppercase;color:var(--dim);font-weight:500;text-align:left;padding:0 10px 8px;border-bottom:0.5px solid var(--border2);white-space:nowrap}
+td{padding:9px 10px;border-bottom:0.5px solid var(--border);vertical-align:middle}
+tr:last-child td{border-bottom:none}
+td.n,th.n{text-align:right;font-family:'DM Mono',monospace;font-feature-settings:'tnum'}
+td.mu{color:var(--muted)}
+.pill{display:inline-flex;align-items:center;gap:6px;font-size:11px;padding:2px 9px;border-radius:20px;background:var(--bg3);white-space:nowrap}
+.pill i{width:7px;height:7px;border-radius:50%;display:inline-block}
+.bar{height:6px;border-radius:3px;background:var(--gold);opacity:0.85;min-width:2px}
+.barcell{width:120px}
+.sale{color:var(--green);font-family:'DM Mono',monospace;font-weight:500}
+.tw{overflow-x:auto}
+
+.heat{display:grid;grid-template-columns:44px repeat(8,1fr);gap:4px;font-family:'DM Mono',monospace;font-size:10px;color:var(--dim)}
+.heat .c{height:30px;border-radius:5px;background:var(--bg3);display:flex;align-items:center;justify-content:center;color:var(--text);font-size:11px}
+.heat .h{text-align:center;padding-bottom:2px}
+.heat .d{display:flex;align-items:center}
+
+.note{font-size:11px;color:var(--dim);font-family:'DM Mono',monospace;line-height:1.6;margin-top:10px}
+.ld{padding:40px;text-align:center;color:var(--muted);font-family:'DM Mono',monospace;font-size:12px}
+.err{background:rgba(248,113,113,0.08);border:0.5px solid rgba(248,113,113,0.35);color:var(--text);border-radius:10px;padding:14px 18px;margin-bottom:18px;font-size:13px;line-height:1.6;display:none}
+.err button{margin-left:8px}
+
+#setup{display:none;align-items:center;justify-content:center;min-height:80vh;padding:2rem}
+.setup-card{max-width:460px;width:100%;background:var(--bg2);border:0.5px solid var(--border2);border-radius:16px;padding:2.4rem;text-align:center}
+.setup-card h2{font-family:'Fraunces',serif;font-weight:400;font-size:24px;margin-bottom:10px}
+.setup-card p{color:var(--muted);font-size:13px;line-height:1.6;margin-bottom:20px}
+.btn-google{width:100%;padding:13px;background:#fff;color:#1f1f1f;border:none;border-radius:8px;font-size:15px;font-weight:600;cursor:pointer}
+#dashboard{display:none}
+.footer{border-top:0.5px solid var(--border);padding:14px 28px;font-size:11px;color:var(--dim);font-family:'DM Mono',monospace}
+</style>
+</head>
+<body>
+<div class="topbar">
+  <div class="tl">
+    <div class="logo">Nuovo Luxury <span>/ Enquiries</span></div>
+    <nav class="nav">
+      <a href="/">← Home</a>
+      <a href="/ai">AI Traffic</a>
+      <a href="/paid">Paid Ads</a>
+      <a href="/organic">Organic</a>
+      <a href="/performance">Performance</a>
+      <a href="/product">Products</a>
+      <a href="/changes">SEO Changes</a>
+      <a href="/enquiries" class="active">Enquiries</a>
+      <a href="/profit">Profit</a>
+    </nav>
+  </div>
+  <div class="tr">
+    <span class="live" id="updated"></span>
+    <button class="bsm" data-r="30" onclick="setRange(30)">30 days</button>
+    <button class="bsm" data-r="90" onclick="setRange(90)">90 days</button>
+    <button class="bsm" data-r="all" onclick="setRange('all')">Since June</button>
+    <button class="bsm" onclick="load()">↻</button>
+    <button class="bsm" id="theme-btn" onclick="toggleTheme()">☀️</button>
+  </div>
+</div>
+
+<div id="setup"><div class="setup-card">
+  <h2>Sign in to see enquiries</h2>
+  <p>This page reads your Leads sheet and balance sheet with your own Google account, so names stay private to you.</p>
+  <button class="btn-google" onclick="startOAuth()">Sign in with Google</button>
+</div></div>
+
+<div id="dashboard"><div class="main">
+  <div class="err" id="err"></div>
+
+  <div class="hero">
+    <div class="eyebrow" id="hero-eyebrow">Enquiries · the real leads</div>
+    <h1>Every <em>enquiry</em>, where it came from, and what it became.</h1>
+    <p>Counted from the enquiry forms (Leads 2026 sheet), not button taps. Sales are Shopify orders matched to the person's enquiry by email, phone or name, including invoice and bank-transfer jobs that GA4 never sees.</p>
+    <div class="insights" id="insights"></div>
+  </div>
+
+  <div class="kpis" id="kpis"><div class="ld">Loading…</div></div>
+
+  <div class="grid2 row-gap">
+    <div class="card"><div class="ct">Enquiries per week, by channel <small id="wk-sub"></small></div><div class="chart"><canvas id="c-weekly"></canvas></div></div>
+    <div class="card"><div class="ct">Where they come from</div><div class="chart"><canvas id="c-channels"></canvas></div></div>
+  </div>
+
+  <div class="card">
+    <div class="ct">Ads: cost per enquiry <small>spend in the range ÷ enquiries from that campaign</small></div>
+    <div class="tw"><table id="t-campaigns"></table></div>
+    <div class="note" id="camp-note"></div>
+  </div>
+
+  <div class="grid2b row-gap">
+    <div class="card"><div class="ct">What people ask about</div><div class="chart sm"><canvas id="c-products"></canvas></div></div>
+    <div class="card"><div class="ct">When enquiries arrive <small>UK time</small></div><div id="heat"></div><div class="note">Darker = more enquiries. Useful for ad scheduling and when to be on the phone.</div></div>
+  </div>
+
+  <div class="card">
+    <div class="ct">Sales and where the customer first came from <small>paid orders in the range</small></div>
+    <div class="grid2b">
+      <div class="chart sm"><canvas id="c-sales"></canvas></div>
+      <div class="tw"><table id="t-sales-src"></table></div>
+    </div>
+  </div>
+
+  <div class="card">
+    <div class="ct">Big-ticket sales <small>orders over £1,000, matched to the enquiry</small></div>
+    <div class="tw"><table id="t-sales"></table></div>
+  </div>
+
+  <div class="card">
+    <div class="ct">Latest enquiries <small id="recent-sub"></small></div>
+    <div class="tw"><table id="t-recent"></table></div>
+  </div>
+</div>
+<div class="footer" id="footer">Leads sheet + balance sheet (Leads (matched), Attribution tabs, rebuilt hourly) · GA4 346978985 · Microsoft Ads sheet</div>
+</div>
+
+<script>
+// ---------- theme ----------
+function applyTheme(t){document.documentElement.classList.toggle('light',t==='light');const b=document.getElementById('theme-btn');if(b)b.textContent=t==='light'?'☀️':'🌙';}
+function toggleTheme(){const n=document.documentElement.classList.contains('light')?'dark':'light';localStorage.setItem('nuovo_theme',n);applyTheme(n);render();}
+applyTheme(localStorage.getItem('nuovo_theme')||'dark');
+
+// ---------- auth (same token as the other pages) ----------
+const PROP='346978985';
+const CLIENT_ID='697769040212-ne0khk2hhqn2v6cfvvssccju3eurq7i1.apps.googleusercontent.com';
+const BALANCE_SHEET='1Q7Kk--o4NK78OgX18cQOIW7yNzaH_pSVQxgLROnIyag';
+const TK={tok:'nuovo_access_token',exp:'nuovo_token_expiry',email:'nuovo_user_email',legacy:'nuovo_token'};
+const OAUTH_SCOPE='openid email https://www.googleapis.com/auth/analytics.readonly https://www.googleapis.com/auth/webmasters.readonly https://www.googleapis.com/auth/spreadsheets.readonly';
+let token=null,_tc=null,_refreshing=null,_timer=null;
+function storeToken(t,exp){if(!t)return;token=t;localStorage.setItem(TK.tok,t);localStorage.setItem(TK.legacy,t);localStorage.setItem(TK.exp,String(Date.now()+((parseInt(exp,10)||3600)*1000)));schedule();}
+function expiry(){return parseInt(localStorage.getItem(TK.exp)||'0',10);}
+function tc(){if(_tc)return _tc;if(!(window.google&&google.accounts&&google.accounts.oauth2))return null;
+  _tc=google.accounts.oauth2.initTokenClient({client_id:CLIENT_ID,scope:OAUTH_SCOPE,
+    callback:r=>{const cb=_tc.__cb;_tc.__cb=null;if(r&&r.access_token){storeToken(r.access_token,r.expires_in);cb&&cb(true);}else cb&&cb(false);},
+    error_callback:()=>{const cb=_tc.__cb;_tc.__cb=null;cb&&cb(false);}});return _tc;}
+function silentRefresh(){if(_refreshing)return _refreshing;const c=tc();if(!c)return Promise.resolve(false);
+  _refreshing=new Promise(res=>{c.__cb=ok=>{_refreshing=null;res(ok);};try{const h=localStorage.getItem(TK.email);c.requestAccessToken(h?{prompt:'',login_hint:h}:{prompt:''});}catch(e){_refreshing=null;res(false);}});return _refreshing;}
+function schedule(){if(_timer)clearTimeout(_timer);const e=expiry();if(e)_timer=setTimeout(silentRefresh,Math.max(10000,e-Date.now()-5*60*1000));}
+function startOAuth(){const p=new URLSearchParams({client_id:CLIENT_ID,redirect_uri:location.origin+'/enquiries',response_type:'token',scope:OAUTH_SCOPE,include_granted_scopes:'true',prompt:'consent',state:'sign-in'});location.href='https://accounts.google.com/o/oauth2/v2/auth?'+p;}
+(function(){const h=new URLSearchParams(location.hash.slice(1));if(h.get('access_token')){storeToken(h.get('access_token'),h.get('expires_in'));history.replaceState(null,'',location.pathname);}})();
+
+async function authFetch(url,opts={}){
+  const go=()=>fetch(url,{...opts,headers:{...(opts.headers||{}),Authorization:'Bearer '+token}});
+  let r=await go();
+  if(r.status===401){if(await silentRefresh())r=await go();}
+  return r;
+}
+
+// ---------- helpers ----------
+const $=id=>document.getElementById(id);
+const esc=s=>String(s??'').replace(/[&<>"]/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));
+const gbp=(v,dp=0)=>v==null||isNaN(v)?'—':'£'+Number(v).toLocaleString('en-GB',{minimumFractionDigits:dp,maximumFractionDigits:dp});
+const ymd=d=>d.getFullYear()+'-'+String(d.getMonth()+1).padStart(2,'0')+'-'+String(d.getDate()).padStart(2,'0');
+const cssv=v=>getComputedStyle(document.documentElement).getPropertyValue(v).trim();
+function parseWhen(s){ // "2026-12-21 15:58", "2026-12-21", "21/12/2026"
+  s=String(s||'').trim();let m=s.match(/^(\d{4})-(\d{2})-(\d{2})(?:[ T](\d{1,2}):(\d{2}))?/);
+  if(m)return new Date(+m[1],+m[2]-1,+m[3],+(m[4]||12),+(m[5]||0));
+  m=s.match(/^(\d{1,2})\/(\d{1,2})\/(\d{4})/);if(m)return new Date(+m[3],+m[2]-1,+m[1],12);return null;}
+const num=v=>{const n=parseFloat(String(v??'').replace(/[£,\s]/g,''));return isNaN(n)?0:n;};
+
+// Channel buckets. Order matters: paid before organic, ad clicks (gclid/msclkid) win.
+const CH={
+  'Google Ads':'#4285F4','Microsoft Ads':'#00a4ef','ChatGPT Ads':'#10a37f','Pinterest Ads':'#e60023',
+  'Organic search':'#34d399','AI assistants':'#a78bfa','Social':'#f472b6','Referral':'#e8955a',
+  'Direct':'#d4a843','Phone / WhatsApp':'#94a3b8','No tracking':'#6b7280'};
+function channelOf(source,medium,o={}){
+  const s=String(source||'').toLowerCase(),m=String(medium||'').toLowerCase();
+  const paid=/cpc|ppc|paid|ads?$/.test(m);
+  if(o.gclid||(/google/.test(s)&&paid))return'Google Ads';
+  if(o.msclkid||(/bing|microsoft/.test(s)&&paid))return'Microsoft Ads';
+  if(/chatgpt|openai/.test(s)&&paid)return'ChatGPT Ads';
+  if(/pinterest/.test(s)&&paid)return'Pinterest Ads';
+  if(/chatgpt|openai|perplexity|claude|gemini|copilot/.test(s))return'AI assistants';
+  if(/organic/.test(m)||/^(google|bing|duckduckgo|yahoo|ecosia)/.test(s))return'Organic search';
+  if(/facebook|instagram|tiktok|pinterest|youtube|linkedin|^fb|^ig/.test(s))return'Social';
+  if(/phone|whatsapp|call/.test(s+' '+(o.form||'').toLowerCase()))return'Phone / WhatsApp';
+  if(/direct/.test(s))return'Direct';
+  if(!s)return'No tracking';
+  return'Referral';
+}
+function pill(ch){return `<span class="pill"><i style="background:${CH[ch]||'#888'}"></i>${esc(ch)}</span>`;}
+
+// ---------- state ----------
+let range=JSON.parse(localStorage.getItem('nuovo_enq_range')||'90');
+let D=null; // {leads,sales,camp,bing}
+const charts={};
+function setRange(r){range=r;localStorage.setItem('nuovo_enq_range',JSON.stringify(r));load();}
+function rangeDates(){const end=new Date();end.setHours(23,59,59);let start;
+  if(range==='all')start=new Date(2026,5,1);else{start=new Date();start.setDate(start.getDate()-range+1);start.setHours(0,0,0,0);}
+  return{start,end};}
+
+// ---------- data ----------
+async function readSheets(){
+  const ranges=["'Leads (matched)'!A1:M3000","'Attribution'!A1:Q1000"];
+  const url=`https://sheets.googleapis.com/v4/spreadsheets/${BALANCE_SHEET}/values:batchGet?`+ranges.map(r=>'ranges='+encodeURIComponent(r)).join('&')+'&valueRenderOption=UNFORMATTED_VALUE&dateTimeRenderOption=FORMATTED_STRING';
+  const r=await authFetch(url);
+  if(!r.ok){const e=await r.json().catch(()=>({}));const err=new Error(e.error?.message||('Sheets '+r.status));err.status=r.status;throw err;}
+  const j=await r.json();const [L,A]=j.valueRanges.map(v=>v.values||[]);
+  // Leads, oldest first, then de-duplicated (double-submitted forms within 3h = one enquiry)
+  const leads=L.slice(1).map(r=>({when:parseWhen(r[0]),name:String(r[1]||''),form:String(r[2]||''),product:String(r[3]||''),landing:String(r[4]||''),
+    source:String(r[5]||''),medium:String(r[6]||''),campaign:String(r[7]||''),last:String(r[8]||''),gclid:r[9]==='yes',msclkid:r[10]==='yes',orders:String(r[11]||''),sales:num(r[12])}))
+    .filter(l=>l.when).sort((a,b)=>a.when-b.when);
+  const seen={},out=[];
+  for(const l of leads){const k=l.name.toLowerCase().replace(/\s+/g,' ').trim();
+    if(k&&seen[k]&&l.when-seen[k].when<3*3600e3){if(l.orders&&!seen[k].orders){seen[k].orders=l.orders;seen[k].sales=l.sales;}continue;}
+    l.channel=channelOf(l.source,l.medium,l);if(l.channel==='No tracking'&&/phone|whatsapp/i.test(l.form+l.last))l.channel='Phone / WhatsApp';
+    if(k)seen[k]=l;out.push(l);}
+  const sales=A.slice(1).filter(r=>r[0]).map(r=>{const src=String(r[10]||'');const [s,m]=src.split(' / ');
+    let ch=/no tracking/.test(src)?'No tracking':/^unknown/.test(src)?'No tracking':channelOf(s,m,{gclid:r[13]==='yes',msclkid:r[14]==='yes'});
+    return{order:String(r[0]),paid:parseWhen(r[1]),customer:String(r[2]||''),product:String(r[3]||''),inc:num(r[4]),ex:num(r[5]),how:String(r[6]||''),
+      matched:String(r[7]||''),enquiry:parseWhen(r[8]),source:src,campaign:String(r[11]||''),channel:ch};}).filter(s=>s.paid);
+  return{leads:out,sales};
+}
+async function ga4(body){
+  const r=await authFetch(`https://analyticsdata.googleapis.com/v1beta/properties/${PROP}:runReport`,{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(body)});
+  if(!r.ok){const e=await r.json().catch(()=>({}));const err=new Error(e.error?.message||'GA4 '+r.status);err.status=r.status;throw err;}
+  return r.json();
+}
+async function campaignSpend(start,end){
+  const j=await ga4({dateRanges:[{startDate:ymd(start),endDate:ymd(end)}],dimensions:[{name:'sessionGoogleAdsCampaignName'}],
+    metrics:[{name:'advertiserAdCost'},{name:'advertiserAdClicks'}],limit:100});
+  const m={};(j.rows||[]).forEach(r=>{const n=r.dimensionValues[0].value;if(n&&n!=='(not set)')m[n]={cost:+r.metricValues[0].value,clicks:+r.metricValues[1].value};});return m;
+}
+async function bingSpend(start,end){
+  try{const r=await fetch(`/api/bing-spend?startDate=${ymd(start)}&endDate=${ymd(end)}`);if(!r.ok)return null;const j=await r.json();return +j.total||0;}catch(e){return null;}
+}
+
+async function load(){
+  document.querySelectorAll('[data-r]').forEach(b=>b.classList.toggle('active',String(b.dataset.r)===String(range)));
+  const {start,end}=rangeDates();
+  $('err').style.display='none';
+  try{
+    const [sheets,camp,bing]=await Promise.all([readSheets(),campaignSpend(start,end).catch(e=>{console.warn(e);return null;}),bingSpend(start,end)]);
+    D={...sheets,camp,bing,start,end};
+    render();
+    $('updated').textContent='Updated '+new Date().toLocaleTimeString('en-GB',{hour:'2-digit',minute:'2-digit'});
+  }catch(e){
+    console.error(e);
+    const auth=e.status===401||e.status===403;
+    $('err').innerHTML=auth?'Google needs you to sign in again (this page now also reads your Leads and balance sheets, read-only). <button class="bsm active" onclick="startOAuth()">Sign in again</button>'
+      :'Could not load: '+esc(e.message);
+    $('err').style.display='block';
+  }
+}
+
+// ---------- render ----------
+function inRange(d){return d&&d>=D.start&&d<=D.end;}
+function render(){
+  if(!D)return;
+  Chart.defaults.color=cssv('--chart-tick');Chart.defaults.font.family="'DM Mono',monospace";Chart.defaults.font.size=11;
+  const leads=D.leads.filter(l=>inRange(l.when));
+  const len=D.end-D.start;const pStart=new Date(D.start-len),pEnd=new Date(D.start-1);
+  const prev=D.leads.filter(l=>l.when>=pStart&&l.when<=pEnd);
+  const sales=D.sales.filter(s=>inRange(s.paid));
+  const won=leads.filter(l=>l.orders);
+  const wonValue=won.reduce((a,l)=>a+l.sales,0);
+  const gSpend=D.camp?Object.values(D.camp).reduce((a,c)=>a+c.cost,0):null;
+  const gLeads=leads.filter(l=>l.channel==='Google Ads').length, bLeads=leads.filter(l=>l.channel==='Microsoft Ads').length;
+  const adSpend=(gSpend||0)+(D.bing||0);
+  const cpl=gLeads+bLeads?adSpend/(gLeads+bLeads):null;
+  const invoice=sales.filter(s=>s.how!=='Website checkout');
+  const invVal=invoice.reduce((a,s)=>a+s.ex,0);
+  const lag=sales.filter(s=>s.enquiry).map(s=>(s.paid-s.enquiry)/864e5).filter(d=>d>=0);
+  const lagMed=lag.length?lag.sort((a,b)=>a-b)[Math.floor(lag.length/2)]:null;
+  const delta=prev.length?Math.round((leads.length-prev.length)/prev.length*100):null;
+  const label=range==='all'?'since 1 June':'last '+range+' days';
+  $('hero-eyebrow').textContent='Enquiries · '+label;
+
+  $('kpis').innerHTML=[
+    {l:'Enquiries',v:leads.length,s:delta==null?'forms, calls logged':`<span class="${delta>=0?'up':'down'}">${delta>=0?'▲':'▼'} ${Math.abs(delta)}%</span> vs previous ${range==='all'?'period':range+' days'} (${prev.length})`,a:'var(--gold)'},
+    {l:'From ads',v:leads.filter(l=>/Ads$/.test(l.channel)).length,s:`Google ${gLeads} · Bing ${bLeads} · other ${leads.filter(l=>/Ads$/.test(l.channel)).length-gLeads-bLeads}`,a:'#4285F4'},
+    {l:'Cost per ad enquiry',v:cpl==null?'—':gbp(cpl),s:`${gbp(adSpend)} Google + Bing spend`,a:'#00a4ef'},
+    {l:'Enquiries that bought',v:won.length,s:`${gbp(wonValue)} ex VAT · ${leads.length?Math.round(won.length/leads.length*100):0}% of enquiries`,a:'var(--green)'},
+    {l:'Invoice / manual sales',v:gbp(invVal),s:`${invoice.length} orders GA4 can't see${lagMed!=null?' · median '+Math.round(lagMed)+' days from enquiry':''}`,a:'var(--purple)'},
+  ].map(k=>`<div class="kpi" style="--accent:${k.a}"><div class="kpi-l">${k.l}</div><div class="kpi-v">${k.v}</div><div class="kpi-s">${k.s}</div></div>`).join('');
+
+  renderInsights(leads,sales,cpl);
+  renderWeekly(leads);
+  renderChannels(leads);
+  renderCampaigns(leads);
+  renderProducts(leads);
+  renderHeat(leads);
+  renderSales(sales);
+  renderRecent(leads);
+}
+
+function mk(id,cfg){if(charts[id])charts[id].destroy();charts[id]=new Chart($(id),cfg);}
+const grid=()=>({color:cssv('--chart-grid')});
+
+function renderWeekly(leads){
+  const wk=d=>{const x=new Date(d);const day=(x.getDay()+6)%7;x.setDate(x.getDate()-day);x.setHours(0,0,0,0);return x;};
+  const weeks=[];for(let d=wk(D.start);d<=D.end;d=new Date(d.getTime()+7*864e5))weeks.push(d);
+  const chans=Object.keys(CH).filter(c=>leads.some(l=>l.channel===c));
+  $('wk-sub').textContent=weeks.length+' weeks';
+  mk('c-weekly',{type:'bar',data:{labels:weeks.map(w=>w.toLocaleDateString('en-GB',{day:'numeric',month:'short'})),
+    datasets:chans.map(c=>({label:c,backgroundColor:CH[c],borderRadius:3,data:weeks.map(w=>leads.filter(l=>l.channel===c&&wk(l.when).getTime()===w.getTime()).length)}))},
+    options:{maintainAspectRatio:false,plugins:{legend:{position:'bottom',labels:{boxWidth:10,padding:12}}},scales:{x:{stacked:true,grid:{display:false}},y:{stacked:true,beginAtZero:true,ticks:{precision:0},grid:grid()}}}});
+}
+function renderChannels(leads){
+  const c={};leads.forEach(l=>c[l.channel]=(c[l.channel]||0)+1);const ks=Object.keys(c).sort((a,b)=>c[b]-c[a]);
+  mk('c-channels',{type:'doughnut',data:{labels:ks,datasets:[{data:ks.map(k=>c[k]),backgroundColor:ks.map(k=>CH[k]),borderColor:cssv('--bg2'),borderWidth:2}]},
+    options:{maintainAspectRatio:false,cutout:'62%',plugins:{legend:{position:'right',labels:{boxWidth:10,padding:10,generateLabels:ch=>ks.map((k,i)=>({text:`${k}  ${c[k]}`,fillStyle:CH[k],strokeStyle:CH[k],index:i,fontColor:cssv('--text')}))}}}}});
+}
+function renderCampaigns(leads){
+  const rows={};const add=(name,kind)=>rows[name]=rows[name]||{name,kind,cost:null,clicks:null,leads:0,won:0,value:0};
+  if(D.camp)Object.entries(D.camp).forEach(([n,c])=>{const r=add(n,'Google Ads');r.cost=c.cost;r.clicks=c.clicks;});
+  leads.forEach(l=>{if(!/Ads$/.test(l.channel))return;const name=l.channel==='Google Ads'?(l.campaign||'Google Ads (campaign not recorded)'):l.channel==='Microsoft Ads'?'Microsoft Ads (all)':(l.campaign||l.channel);
+    const r=add(name,l.channel);r.leads++;if(l.orders){r.won++;r.value+=l.sales;}});
+  if(D.bing!=null){const r=add('Microsoft Ads (all)','Microsoft Ads');r.cost=D.bing;}
+  const list=Object.values(rows).filter(r=>(r.cost||0)>=1||r.leads).sort((a,b)=>(b.cost||0)-(a.cost||0));
+  const maxCost=Math.max(1,...list.map(r=>r.cost||0));
+  $('t-campaigns').innerHTML=`<tr><th>Campaign</th><th>Channel</th><th class="n">Spend</th><th class="barcell"></th><th class="n">Clicks</th><th class="n">Enquiries</th><th class="n">Cost / enquiry</th><th class="n">Became sales</th></tr>`+
+    list.map(r=>{const cpl=r.cost!=null&&r.leads?r.cost/r.leads:null;const bad=r.cost>50&&!r.leads;
+      return `<tr><td>${esc(r.name)}</td><td>${pill(r.kind)}</td><td class="n">${r.cost==null?'<span class="mu">not tracked</span>':gbp(r.cost)}</td>
+      <td class="barcell"><div class="bar" style="width:${Math.round((r.cost||0)/maxCost*100)}%;background:${CH[r.kind]}"></div></td>
+      <td class="n mu">${r.clicks==null?'—':r.clicks.toLocaleString('en-GB')}</td><td class="n">${r.leads||'<span class="down">0</span>'}</td>
+      <td class="n ${bad?'down':''}">${bad?'no enquiries':cpl==null?'—':gbp(cpl)}</td><td class="n">${r.won?`<span class="sale">${r.won} · ${gbp(r.value)}</span>`:'—'}</td></tr>`;}).join('');
+  $('camp-note').textContent='Google spend per campaign from GA4 (linked Google Ads). ChatGPT Ads and Pinterest spend are not connected, so their rows show enquiries only. Big jobs often buy weeks after the enquiry, so "Became sales" fills in over time.';
+}
+function renderProducts(leads){
+  const c={};leads.forEach(l=>{const p=(l.product||'Not given').replace(/\s*\|.*$/,'').slice(0,42);c[p]=(c[p]||0)+1;});
+  const ks=Object.keys(c).sort((a,b)=>c[b]-c[a]).slice(0,10);
+  mk('c-products',{type:'bar',data:{labels:ks,datasets:[{data:ks.map(k=>c[k]),backgroundColor:cssv('--gold'),borderRadius:4,barThickness:14}]},
+    options:{indexAxis:'y',maintainAspectRatio:false,plugins:{legend:{display:false}},scales:{x:{beginAtZero:true,ticks:{precision:0},grid:grid()},y:{grid:{display:false},ticks:{color:cssv('--text')}}}}});
+}
+function renderHeat(leads){
+  const days=['Mon','Tue','Wed','Thu','Fri','Sat','Sun'],bands=['0-3','3-6','6-9','9-12','12-3','3-6','6-9','9-12'];
+  const g=days.map(()=>Array(8).fill(0));leads.forEach(l=>{g[(l.when.getDay()+6)%7][Math.floor(l.when.getHours()/3)]++;});
+  const max=Math.max(1,...g.flat());
+  let h='<div class="heat"><div></div>'+bands.map((b,i)=>`<div class="h">${b}${i<4?'am':'pm'}</div>`).join('');
+  days.forEach((d,i)=>{h+=`<div class="d">${d}</div>`+g[i].map(v=>`<div class="c" style="${v?`background:rgba(212,168,67,${0.15+0.85*v/max})`:''}" title="${v} enquiries">${v||''}</div>`).join('');});
+  $('heat').innerHTML=h+'</div>';
+}
+function renderSales(sales){
+  const by={};sales.forEach(s=>{by[s.channel]=by[s.channel]||{n:0,v:0};by[s.channel].n++;by[s.channel].v+=s.ex;});
+  const ks=Object.keys(by).sort((a,b)=>by[b].v-by[a].v);
+  mk('c-sales',{type:'bar',data:{labels:ks,datasets:[{data:ks.map(k=>Math.round(by[k].v)),backgroundColor:ks.map(k=>CH[k]||'#888'),borderRadius:4}]},
+    options:{maintainAspectRatio:false,plugins:{legend:{display:false},tooltip:{callbacks:{label:c=>gbp(c.raw)+' ex VAT'}}},scales:{y:{beginAtZero:true,grid:grid(),ticks:{callback:v=>'£'+(v>=1000?Math.round(v/1000)+'k':v)}},x:{grid:{display:false}}}}});
+  const tot=sales.reduce((a,s)=>a+s.ex,0);
+  $('t-sales-src').innerHTML='<tr><th>First came from</th><th class="n">Orders</th><th class="n">Sales ex VAT</th><th class="n">Share</th></tr>'+
+    ks.map(k=>`<tr><td>${pill(k)}</td><td class="n">${by[k].n}</td><td class="n">${gbp(by[k].v)}</td><td class="n mu">${tot?Math.round(by[k].v/tot*100):0}%</td></tr>`).join('')+
+    `<tr><td><b>Total</b></td><td class="n"><b>${sales.length}</b></td><td class="n"><b>${gbp(tot)}</b></td><td></td></tr>`;
+  const big=sales.filter(s=>s.ex>=1000).sort((a,b)=>b.paid-a.paid);
+  $('t-sales').innerHTML=big.length?'<tr><th>Paid</th><th>Customer</th><th>Product</th><th class="n">Ex VAT</th><th>How paid</th><th>First came from</th><th>Campaign</th><th class="n">Enquiry → paid</th></tr>'+
+    big.map(s=>`<tr><td class="mu">${s.paid.toLocaleDateString('en-GB',{day:'numeric',month:'short'})}</td><td>${esc(s.customer)}</td><td class="mu">${esc(s.product.slice(0,48))}</td>
+      <td class="n sale">${gbp(s.ex)}</td><td class="mu">${esc(s.how)}</td><td>${pill(s.channel)}</td><td class="mu">${esc(s.campaign)}</td>
+      <td class="n mu">${s.enquiry?Math.max(0,Math.round((s.paid-s.enquiry)/864e5))+' days':'no enquiry found'}</td></tr>`).join('')
+    :'<tr><td class="mu">No orders over £1,000 in this range.</td></tr>';
+}
+function renderRecent(leads){
+  const list=leads.slice().reverse().slice(0,30);
+  $('recent-sub').textContent=`${list.length} of ${leads.length}`;
+  $('t-recent').innerHTML='<tr><th>When</th><th>Name</th><th>Interested in</th><th>Channel</th><th>Campaign / detail</th><th>Landing page</th><th class="n">Outcome</th></tr>'+
+    list.map(l=>`<tr><td class="mu" style="white-space:nowrap">${l.when.toLocaleDateString('en-GB',{weekday:'short',day:'numeric',month:'short'})} ${l.when.toTimeString().slice(0,5)}</td>
+      <td>${esc(l.name.replace(/\s*\(.*\)$/,''))}</td><td class="mu">${esc((l.product||'—').slice(0,40))}</td><td>${pill(l.channel)}</td>
+      <td class="mu">${esc(l.campaign||(l.channel==='Organic search'||l.channel==='Referral'?l.source:'')||'')}</td>
+      <td class="mu" style="font-family:'DM Mono',monospace;font-size:11px">${esc(l.landing==='/'?'Homepage':l.landing.replace(/^\/(products|collections|pages)\//,'').slice(0,34))}</td>
+      <td class="n">${l.orders?`<span class="sale">${gbp(l.sales)}</span>`:'<span class="mu">open</span>'}</td></tr>`).join('');
+}
+function renderInsights(leads,sales,cpl){
+  const out=[];
+  const c={};leads.forEach(l=>c[l.channel]=(c[l.channel]||0)+1);const top=Object.keys(c).sort((a,b)=>c[b]-c[a])[0];
+  if(top)out.push(`<b>${top}</b> brought the most enquiries: ${c[top]} of ${leads.length}.`);
+  if(D.camp){const waste=Object.entries(D.camp).filter(([n,v])=>v.cost>50&&!leads.some(l=>l.channel==='Google Ads'&&l.campaign===n)).sort((a,b)=>b[1].cost-a[1].cost);
+    if(waste.length)out.push(`<b>${waste.map(w=>esc(w[0])+' ('+gbp(w[1].cost)+')').join(', ')}</b> spent with no enquiries in this range.`);
+    const best=Object.entries(D.camp).map(([n,v])=>({n,cost:v.cost,k:leads.filter(l=>l.channel==='Google Ads'&&l.campaign===n).length})).filter(x=>x.k).sort((a,b)=>a.cost/a.k-b.cost/b.k)[0];
+    if(best)out.push(`Cheapest Google enquiries: <b>${esc(best.n)}</b> at ${gbp(best.cost/best.k)} each (${best.k} enquiries).`);}
+  const big=sales.filter(s=>s.ex>=1000);if(big.length)out.push(`<b>${big.length} big-ticket sale${big.length>1?'s':''}</b> worth ${gbp(big.reduce((a,s)=>a+s.ex,0))} ex VAT; ${big.filter(s=>s.enquiry).length} matched to an enquiry.`);
+  $('insights').innerHTML=out.map(t=>`<div class="insight"><span class="dot"></span><span>${t}</span></div>`).join('');
+}
+
+// ---------- boot ----------
+(async function(){
+  const cached=localStorage.getItem(TK.tok)||localStorage.getItem(TK.legacy);
+  if(!cached){$('setup').style.display='flex';return;}
+  token=cached;schedule();
+  $('dashboard').style.display='block';
+  if(expiry()&&expiry()-Date.now()<60000){await new Promise(r=>setTimeout(r,800));await silentRefresh();}
+  load();
+})();
+</script>
+</body>
+</html>

@@ -281,6 +281,7 @@ table.orders tbody tr.totals td{font-weight:600;border-top:1.5px solid var(--bor
         <a href="/performance">Performance</a>
         <a href="/product">Products</a>
         <a href="/changes">SEO Changes</a>
+        <a href="/enquiries">Enquiries</a>
         <a href="/profit" class="active">Profit</a>
       </div>
       <div class="live"><span class="pulse"></span><span id="fst">Live</span></div>
@@ -580,7 +581,7 @@ const TK={tok:'nuovo_access_token',exp:'nuovo_token_expiry',email:'nuovo_user_em
 // Must match what Profit actually requests. It previously also asked for
 // webmasters.readonly — a scope this page never granted — so Google refused the silent
 // GIS renewal outright. Keep this identical to OAUTH_SCOPES below.
-const OAUTH_SCOPE='openid email https://www.googleapis.com/auth/analytics.readonly';
+const OAUTH_SCOPE='openid email https://www.googleapis.com/auth/analytics.readonly https://www.googleapis.com/auth/webmasters.readonly https://www.googleapis.com/auth/spreadsheets.readonly';
 let _tokenClient=null,_refreshTimer=null,_refreshing=null;
 function storeToken(tok,expiresIn){
   if(!tok)return;
@@ -647,7 +648,7 @@ async function ensureFreshToken(){
 // prompt=none fail with account_selection_required — Google won't guess. TK.email was
 // read for this but never written by any page, so the hint was always empty and silent
 // renewal could never succeed. That is the root cause of the hourly Google-spend loss.
-const OAUTH_SCOPES='openid email https://www.googleapis.com/auth/analytics.readonly';
+const OAUTH_SCOPES='openid email https://www.googleapis.com/auth/analytics.readonly https://www.googleapis.com/auth/webmasters.readonly https://www.googleapis.com/auth/spreadsheets.readonly';
 const REAUTH_MARK='nuovo_reauth_attempt';
 const REAUTH_ERR='nuovo_reauth_error';
 // Learn and remember the signed-in account so future silent renewals are unambiguous.
@@ -728,7 +729,11 @@ function launch(){
 }
 
 // ===== GA4 =====
-const EXCLUDE_COUNTRY={notExpression:{filter:{fieldName:'country',stringFilter:{matchType:'EXACT',value:'Vietnam'}}}};
+// Traffic filter on every GA4 query: drops Vietnam (old spam) and BOT traffic, i.e. Direct sessions from
+// outside the UK/Ireland. Since late 2026 ~2,000 sessions a month arrive this way (US, Singapore, Brazil,
+// China...): no engagement, fake checkouts, never a sale. Real sales are unaffected (checked 22 Dec 2026).
+const BOT_FILTER={notExpression:{andGroup:{expressions:[{filter:{fieldName:'sessionDefaultChannelGroup',stringFilter:{matchType:'EXACT',value:'Direct'}}},{notExpression:{filter:{fieldName:'country',inListFilter:{values:['United Kingdom','Ireland','Jersey','Guernsey','Isle of Man']}}}}]}}};
+const EXCLUDE_COUNTRY={andGroup:{expressions:[{notExpression:{filter:{fieldName:'country',stringFilter:{matchType:'EXACT',value:'Vietnam'}}}},BOT_FILTER]}};
 function withCountryFilter(body){
   // The Vietnam exclusion is a `country` dimensionFilter, which GA4 rejects (400
   // INVALID_ARGUMENT) on cost metrics (advertiserAd*, returnOnAdSpend) and item-scoped
@@ -756,7 +761,7 @@ async function ga4(body){
   if(!r.ok){
     const e=await r.json().catch(()=>({}));
     const msg=e.error?.message||'';if(msg)console.error('[GA4]',r.status,msg);
-    if(/remove country|incompatible/i.test(msg)){
+    if(/remove |incompatible/i.test(msg)){
       r=await fetch(url,{method:'POST',headers:mk(),body:JSON.stringify(body)});
       if(r.ok)return r.json();
     }

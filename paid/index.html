@@ -172,6 +172,7 @@ h1{font-size:22px;font-weight:700;margin-bottom:8px;text-align:left}
         <a href="/performance">Performance</a>
         <a href="/product">Products</a>
         <a href="/changes">SEO Changes</a>
+        <a href="/enquiries">Enquiries</a>
         <a href="/profit">Profit</a>
       </div>
       <div class="live"><span class="pulse"></span><span id="fst">Live</span></div>
@@ -337,14 +338,20 @@ h1{font-size:22px;font-weight:700;margin-bottom:8px;text-align:left}
       </div>
     </div>
 
+    <!-- ChatGPT Ads (live since 15 Dec 2026, utm_source=chatgpt, utm_medium=paid) -->
+    <div class="card">
+      <div class="ct"><span>ChatGPT Ads</span><span style="font-size:10px;color:var(--dim);text-transform:none;letter-spacing:0">visits from GA4 · spend is in ads.openai.com (not connected)</span></div>
+      <div id="gpt-body" style="font-size:13px;color:var(--muted)">Loading…</div>
+    </div>
+
     <!-- Help info -->
     <div class="card">
-      <div class="ct"><span>How to use this dashboard</span></div>
+      <div class="ct"><span>How to read this page</span></div>
       <div style="font-size:12px;line-height:1.7;color:var(--muted)">
-        <strong style="color:var(--text)">Daily workflow (30 seconds):</strong> Open Google Ads and Microsoft Ads, copy yesterday's spend for each, paste into the spend boxes above. The dashboard instantly calculates ROAS, CPA, cost per form submit, and cost per phone call.<br><br>
-        <strong style="color:var(--text)">For higher-ticket products (saunas, pergolas):</strong> Focus on the <span style="color:var(--gold)">Cost per form</span> and <span style="color:var(--gold)">Cost per call</span> metrics — these represent qualified leads, not just clicks. Form submissions and phone calls are early intent signals for high-consideration purchases.<br><br>
-        <strong style="color:var(--text)">For lower-ticket products (BBQs, accessories):</strong> Focus on <span style="color:var(--gold)">CPA</span> (cost per purchase) and ROAS — these tell you if a campaign is profitable on direct revenue alone.<br><br>
-        <strong style="color:var(--text)">The conversion funnel:</strong> Shows where paid traffic drops off. If you have lots of "Begin checkout" but few "Purchases", the issue is at checkout (shipping cost, payment friction). If you have lots of sessions but few "Add to cart", the issue is product page or pricing.
+        <strong style="color:var(--text)">Spend is automatic.</strong> Google spend comes from the Google Ads script and Microsoft spend from the Microsoft Ads script, both daily. Nothing to paste.<br><br>
+        <strong style="color:var(--text)">Calls and WhatsApp here are button taps, not enquiries.</strong> Real enquiries, cost per enquiry per campaign and which ones became sales are on the <a href="/enquiries" style="color:var(--gold)">Enquiries</a> page. Big jobs (saunas, pergolas) are mostly paid by invoice, so GA4 revenue on this page understates them.<br><br>
+        <strong style="color:var(--text)">Bot traffic is filtered out.</strong> Direct visits from outside the UK and Ireland are excluded on every page (about 2,000 junk sessions a month).<br><br>
+        <strong style="color:var(--text)">The funnel:</strong> lots of "Begin checkout" but few purchases points at checkout friction; lots of sessions but few add to carts points at the product page or price.
       </div>
     </div>
 
@@ -382,7 +389,7 @@ let token=null, charts={}, dateRange={startDate:'28daysAgo',endDate:'today'};
 
 // ===== Silent token refresh via the GIS token client =====
 const TK={tok:'nuovo_access_token',exp:'nuovo_token_expiry',email:'nuovo_user_email',legacy:'nuovo_token'};
-const OAUTH_SCOPE='https://www.googleapis.com/auth/analytics.readonly https://www.googleapis.com/auth/webmasters.readonly';
+const OAUTH_SCOPE='openid email https://www.googleapis.com/auth/analytics.readonly https://www.googleapis.com/auth/webmasters.readonly https://www.googleapis.com/auth/spreadsheets.readonly';
 let _tokenClient=null,_refreshTimer=null,_refreshing=null;
 function storeToken(tok,expiresIn){
   if(!tok)return;
@@ -461,7 +468,7 @@ function startOAuth(){
     client_id:CLIENT_ID,
     redirect_uri:window.location.origin+'/paid',
     response_type:'token',
-    scope:'https://www.googleapis.com/auth/analytics.readonly https://www.googleapis.com/auth/webmasters.readonly'
+    scope:'openid email https://www.googleapis.com/auth/analytics.readonly https://www.googleapis.com/auth/webmasters.readonly https://www.googleapis.com/auth/spreadsheets.readonly'
   });
   window.location.href=base+'?'+params.toString();
 }
@@ -675,7 +682,11 @@ function loadSpend(){
   bi.value=(saved&&saved.bing)||'';
 }
 
-const EXCLUDE_COUNTRY={notExpression:{filter:{fieldName:'country',stringFilter:{matchType:'EXACT',value:'Vietnam'}}}};
+// Traffic filter on every GA4 query: drops Vietnam (old spam) and BOT traffic, i.e. Direct sessions from
+// outside the UK/Ireland. Since late 2026 ~2,000 sessions a month arrive this way (US, Singapore, Brazil,
+// China...): no engagement, fake checkouts, never a sale. Real sales are unaffected (checked 22 Dec 2026).
+const BOT_FILTER={notExpression:{andGroup:{expressions:[{filter:{fieldName:'sessionDefaultChannelGroup',stringFilter:{matchType:'EXACT',value:'Direct'}}},{notExpression:{filter:{fieldName:'country',inListFilter:{values:['United Kingdom','Ireland','Jersey','Guernsey','Isle of Man']}}}}]}}};
+const EXCLUDE_COUNTRY={andGroup:{expressions:[{notExpression:{filter:{fieldName:'country',stringFilter:{matchType:'EXACT',value:'Vietnam'}}}},BOT_FILTER]}};
 function withCountryFilter(body){
   // The Vietnam exclusion is a `country` dimensionFilter, which GA4 rejects (400
   // INVALID_ARGUMENT) on cost metrics (advertiserAd*, returnOnAdSpend) and item-scoped
@@ -699,7 +710,7 @@ async function ga4(body){
   if(!r.ok){
     const e=await r.json().catch(()=>({}));
     const msg=e.error?.message||'';if(msg)console.error('[GA4]',r.status,msg);
-    if(/remove country|incompatible/i.test(msg)){
+    if(/remove |incompatible/i.test(msg)){
       r=await fetch(url,{method:'POST',headers:hdrs(),body:JSON.stringify(body)});
       if(r.ok)return r.json();
       const e2=await r.json().catch(()=>({}));const err2=new Error(e2.error?.message||'API '+r.status);err2.status=r.status;throw err2;
@@ -774,6 +785,7 @@ async function refresh(){
     renderDevices(byDevice);
     renderCountries(byCountry);
     recalc();
+    loadChatGPTAds().catch(e=>{document.getElementById('gpt-body').textContent='Could not load: '+e.message;});
 
     document.getElementById('fst').textContent='Updated '+new Date().toLocaleTimeString('en-GB',{hour:'2-digit',minute:'2-digit'});
     document.getElementById('fts').textContent='GA4 · Property '+PROP+' · '+new Date().toLocaleString('en-GB');
@@ -782,6 +794,22 @@ async function refresh(){
     document.getElementById('fst').textContent='Error: '+e.message;
     console.error(e);
   }
+}
+
+async function loadChatGPTAds(){
+  const fil={andGroup:{expressions:[
+    {filter:{fieldName:'sessionSource',stringFilter:{matchType:'PARTIAL_REGEXP',value:'chatgpt|openai'}}},
+    {filter:{fieldName:'sessionMedium',inListFilter:{values:['paid','cpc','ppc']}}}]}};
+  const j=await ga4({dateRanges:[dateRange],dimensions:[{name:'sessionCampaignName'}],
+    metrics:[{name:'sessions'},{name:'engagedSessions'},{name:'keyEvents'},{name:'keyEvents:form_submit'},{name:'averageSessionDuration'}],dimensionFilter:fil});
+  const rows=(j.rows||[]).map(r=>({c:r.dimensionValues[0].value,s:+r.metricValues[0].value,e:+r.metricValues[1].value,k:+r.metricValues[2].value,f:+r.metricValues[3].value,d:+r.metricValues[4].value}));
+  const el=document.getElementById('gpt-body');
+  if(!rows.length){el.textContent='No ChatGPT Ads visits in this range.';return;}
+  const t=rows.reduce((a,r)=>({s:a.s+r.s,e:a.e+r.e,k:a.k+r.k,f:a.f+r.f}),{s:0,e:0,k:0,f:0});
+  const cell='padding:7px 10px;border-bottom:0.5px solid var(--border);font-family:DM Mono,monospace;text-align:right';
+  el.innerHTML=`<table style="width:100%;border-collapse:collapse"><tr style="font-size:10px;text-transform:uppercase;letter-spacing:0.08em;color:var(--dim)"><td style="padding:0 10px 6px">Campaign</td><td style="text-align:right;padding:0 10px 6px">Visits</td><td style="text-align:right;padding:0 10px 6px">Engaged</td><td style="text-align:right;padding:0 10px 6px">Avg time</td><td style="text-align:right;padding:0 10px 6px">Key events</td><td style="text-align:right;padding:0 10px 6px">Form submits</td></tr>`+
+    rows.sort((a,b)=>b.s-a.s).map(r=>`<tr><td style="padding:7px 10px;border-bottom:0.5px solid var(--border);color:var(--text)">${r.c}</td><td style="${cell}">${r.s}</td><td style="${cell}">${r.s?Math.round(r.e/r.s*100):0}%</td><td style="${cell}">${Math.round(r.d)}s</td><td style="${cell}">${r.k}</td><td style="${cell}">${r.f}</td></tr>`).join('')+
+    `</table><div style="margin-top:10px;font-size:12px;line-height:1.6">${t.s} visits, ${t.s?Math.round(t.e/t.s*100):0}% engaged, ${t.f} form submits. Compare with Google Shopping on this page: engagement well below half usually means the ad is pulling curiosity clicks rather than buyers.</div>`;
 }
 
 async function renderSourceMetrics(data, funnelData){
