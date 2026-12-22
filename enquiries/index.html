@@ -214,7 +214,10 @@ function tc(){if(_tc)return _tc;if(!(window.google&&google.accounts&&google.acco
 function silentRefresh(){if(_refreshing)return _refreshing;const c=tc();if(!c)return Promise.resolve(false);
   _refreshing=new Promise(res=>{c.__cb=ok=>{_refreshing=null;res(ok);};try{const h=localStorage.getItem(TK.email);c.requestAccessToken(h?{prompt:'',login_hint:h}:{prompt:''});}catch(e){_refreshing=null;res(false);}});return _refreshing;}
 function schedule(){if(_timer)clearTimeout(_timer);const e=expiry();if(e)_timer=setTimeout(silentRefresh,Math.max(10000,e-Date.now()-5*60*1000));}
-function startOAuth(){const p=new URLSearchParams({client_id:CLIENT_ID,redirect_uri:location.origin+'/enquiries',response_type:'token',scope:OAUTH_SCOPE,include_granted_scopes:'true',prompt:'consent',state:'sign-in'});location.href='https://accounts.google.com/o/oauth2/v2/auth?'+p;}
+function startOAuth(){ // Google pop-up with an account picker (no redirect address needed)
+  const c=tc();if(!c){setTimeout(startOAuth,500);return;}
+  c.__cb=ok=>{if(ok){$('setup').style.display='none';$('dashboard').style.display='block';load();}};
+  c.requestAccessToken({prompt:'select_account consent'});}
 (function(){const h=new URLSearchParams(location.hash.slice(1));if(h.get('access_token')){storeToken(h.get('access_token'),h.get('expires_in'));history.replaceState(null,'',location.pathname);}})();
 
 async function authFetch(url,opts={}){
