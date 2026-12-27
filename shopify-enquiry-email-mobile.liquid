@@ -1,0 +1,43 @@
+{%- comment -%}
+  Keeps "New customer message" emails readable on a phone. Added 27 Dec 2026.
+  Rendered at the end of snippets/meta-tags.liquid. To remove: delete that render line.
+
+  WHY: Shopify's email prints every field in a <pre>. One long unbroken value (a landing page
+  with 400 characters of ad tracking, a 95 character Google click id) makes the whole email
+  2,700px wide, so the phone shrinks everything to fit.
+
+  - Page links keep the path and the product variant only. Every tracking value in the query
+    that we use is already its own field in the email.
+  - Click ids keep every character, with an invisible break point (U+200B) every 24.
+    sale-attribution.gs strips those again before the id goes to Google Ads.
+{%- endcomment -%}
+<script>
+(function () {
+  var ZW = '\u200B';
+  var LINKS = ['Landing page', 'Submitted from', 'Referrer', 'Page URL'];
+  var IDS = ['Google click ID', 'Facebook click ID'];
+
+  function shortLink(v) {
+    var variant = (v.match(/[?&]variant=(\d+)/) || [])[1];
+    return v.split(/[?#]/)[0] + (variant ? '?variant=' + variant : '');
+  }
+  function breakable(v) {
+    return (v.split(ZW).join('').match(/.{1,24}/g) || []).join(ZW);
+  }
+  function each(form, labels, fn) {
+    labels.forEach(function (label) {
+      var el = form.querySelector('input[type="hidden"][name="contact[' + label + ']"]');
+      if (el && el.value) el.value = fn(el.value);
+    });
+  }
+
+  document.addEventListener('submit', function (e) {
+    try {
+      var ft = e.target.querySelector('input[name="form_type"]');
+      if (!ft || ft.value !== 'contact') return;
+      each(e.target, LINKS, shortLink);
+      each(e.target, IDS, breakable);
+    } catch (err) {}   // never block an enquiry
+  }, true);
+})();
+</script>
