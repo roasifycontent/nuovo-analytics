@@ -163,7 +163,8 @@ function attrReadLeads_() {
     const r = values[i];
     const when = attrParseDate_(r[c.ts]);
     if (!when) continue;
-    let gclid = get(r, c.gclid);
+    // The website adds invisible break points (U+200B) to click ids so the enquiry emails fit a phone.
+    let gclid = get(r, c.gclid).replace(/\u200B/g, '');
     if (!gclid) { const mm = get(r, c.landing).match(/[?&]gclid=([^&#]+)/); if (mm) gclid = mm[1]; }
     out.push({
       row: i + 1, when: when, name: get(r, c.name), email: get(r, c.email).toLowerCase(),
